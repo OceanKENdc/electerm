@@ -1,9 +1,9 @@
 import { getVendorProfile } from './vendor-profiles.mjs'
 
 export const GATE_LEVELS = {
-  READ_ONLY: 'read_only',   // 🟢 自动执行
-  MODIFY: 'modify',         // 🟡 修改风险确认
-  HIGH_RISK: 'high_risk'    // 🔴 高危强确认
+  READ_ONLY: 'read_only', // 🟢 自动执行
+  MODIFY: 'modify', // 🟡 修改风险确认
+  HIGH_RISK: 'high_risk' // 🔴 高危强确认
 }
 
 // 跨厂商全局高危动词

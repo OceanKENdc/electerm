@@ -43,7 +43,7 @@ describe('device-output-handler', () => {
   test('cleanOutput 完整清洗管道', () => {
     const raw = '\x1b[32m<NE40E>\x1b[0mdisplay cpu-usage\nCPU: 50%\n ---- More ---- \n<NE40E>'
     const out = cleanOutput(raw, huaweiPrompt)
-    assert.ok(!/\x1b/.test(out))
+    assert.ok(!out.includes('\x1b'))
     assert.ok(!/more/i.test(out))
     assert.ok(!/<NE40E>/.test(out))
     assert.ok(out.includes('CPU: 50%'))

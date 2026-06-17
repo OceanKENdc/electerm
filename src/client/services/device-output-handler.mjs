@@ -1,5 +1,6 @@
 // ANSI 转义 + \r:CSI 序列、单字符转义、回车
-const ANSI_RE = /\x1b\[[0-9;?]*[ -\/]*[A-Za-z]|\x1b[\]()][0-9;]*[A-Za-z]|\x1b[=>]|\r/g
+// eslint-disable-next-line no-control-regex
+const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[A-Za-z]|\x1b[\]()][0-9;]*[A-Za-z]|\x1b[=>]|\r/g
 
 // --More-- / ---- More ---- 等分页提示(含尾部提示符)
 const PAGER_RE = /[\s]*-{2,}\s*[Mm]ore\s*-{2,}[\s\S]*?(?=\n|$)/g
