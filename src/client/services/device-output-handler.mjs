@@ -43,9 +43,27 @@ export function stripPrompt (text, promptPatterns = []) {
   return filtered.join('\n').trim()
 }
 
-// 完整清洗管道:stripAnsi → stripPager → stripPrompt
-export function cleanOutput (text, promptPatterns = []) {
-  return stripPrompt(stripPager(stripAnsi(text)), promptPatterns)
+// 按本次命令回显截断:从后往前找"命令回显行"(trim 后等于 command),丢弃它之前的
+// buffer 历史(终端 buffer 会累积登录 banner + 上一条命令的残留输出,只保留本次命令之后)。
+// 找不到回显行 → 不截断(降级,原样返回,避免误丢有效输出)。
+function truncateToCommand (text, command) {
+  if (!command) {
+    return text
+  }
+  const lines = text.split('\n')
+  const cmd = command.trim()
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].trim() === cmd) {
+      return lines.slice(i + 1).join('\n')
+    }
+  }
+  return text
+}
+
+// 完整清洗管道:stripAnsi → stripPager → stripPrompt → 按本次命令截断历史
+export function cleanOutput (text, promptPatterns = [], command = '') {
+  const cleaned = stripPrompt(stripPager(stripAnsi(text)), promptPatterns)
+  return truncateToCommand(cleaned, command)
 }
 
 // 命令完成检测:设备提示符再次出现即完成

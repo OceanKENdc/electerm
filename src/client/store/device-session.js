@@ -212,7 +212,7 @@ export default Store => {
     ds.lastCommandTimestamp = Date.now()
 
     const idle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 30000, lines: 100 })
-    const cleaned = cleanOutput(idle.output, ds.promptPatterns)
+    const cleaned = cleanOutput(idle.output, ds.promptPatterns, command)
 
     return {
       success: !idle.timedOut,

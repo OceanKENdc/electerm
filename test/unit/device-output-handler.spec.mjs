@@ -49,6 +49,29 @@ describe('device-output-handler', () => {
     assert.ok(out.includes('CPU: 50%'))
   })
 
+  test('cleanOutput 传 command 时按命令回显截断之前的历史', () => {
+    // 真实场景:buffer 累积了登录 banner + 上一条命令(display version)的输出,
+    // 本次执行 system-view,应只保留 system-view 回显之后的内容。
+    const raw = [
+      'Last login: Thu Jun 18 14:55:29 2026 from 133.58.27.38',
+      '<NE40E>display version',
+      'Huawei VRP Version 5.170',
+      '<NE40E>system-view',
+      'Enter system view, return user view with Ctrl+Z.'
+    ].join('\n')
+    const out = cleanOutput(raw, huaweiPrompt, 'system-view')
+    assert.equal(out.includes('Last login'), false)
+    assert.equal(out.includes('display version'), false)
+    assert.equal(out.includes('Huawei VRP'), false)
+    assert.equal(out.includes('Enter system view'), true)
+  })
+
+  test('cleanOutput 找不到命令回显时不截断(降级保留全部)', () => {
+    const raw = '<NE40E>display version\nVRP line'
+    const out = cleanOutput(raw, huaweiPrompt, 'reboot')
+    assert.ok(out.includes('VRP line'))
+  })
+
   test('detectCompletion 检测到提示符=完成', () => {
     const text = 'CPU: 50%\n<NE40E>'
     const r = detectCompletion(text, huaweiPrompt)
