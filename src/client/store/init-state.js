@@ -88,6 +88,7 @@ export default () => {
     _batchInputSelectedTabIds: new Set(),
     aiChatHistory: [],
     agentRunning: false,
+    pendingCommandConfirm: null,
 
     // sftp
     fileOperation: fileOperationsMap.cp, // cp or mv

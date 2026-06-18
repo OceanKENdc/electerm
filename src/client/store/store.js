@@ -27,6 +27,7 @@ import addressBookmarkExtend from './address-bookmark'
 import widgetsExtend from './widgets'
 import mcpHandlerExtend from './mcp-handler'
 import workspaceExtend from './workspace'
+import commandGateExtend from './command-gate'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
 import { uniq } from 'lodash-es'
@@ -309,5 +310,6 @@ addressBookmarkExtend(Store)
 widgetsExtend(Store)
 mcpHandlerExtend(Store)
 workspaceExtend(Store)
+commandGateExtend(Store)
 
 export const StateStore = Store
