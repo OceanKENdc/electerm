@@ -4,11 +4,14 @@ import { gateToolCall, GATE_LEVELS } from '../../services/command-gate-adapter.m
 const MAX_ITERATIONS = 150
 
 // 从全局配置组装 Command Gate 选项。
-// vendorKey 暂不注入(Plan 2 阶段无堡垒机登录上下文),Gate 用全局危险词;
-// Plan 3 接堡垒机后,把 detect_vendor 缓存的 vendorKey 注入此处即可启用厂商特定危险词。
+// vendorKey 取自当前 tab 的设备会话上下文:登上网络设备后自动启用该厂商的危险词,
+// 退出设备(回到堡垒机菜单)后 deviceSession 清空、vendorKey 回落为 null,Gate 回退全局词。
 function buildGateOptions () {
   const cg = (window.store.config && window.store.config.commandGate) || {}
+  const tab = window.store.currentTab
+  const vendorKey = (tab && tab.deviceSession && tab.deviceSession.vendorKey) || null
   return {
+    vendorKey,
     strictness: cg.strictness || 'standard',
     extraDangerVerbs: cg.dangerVerbs || [],
     whitelist: cg.whitelist || []
@@ -33,6 +36,12 @@ If a command produces errors, analyze the output and try to fix the issue.
 Prefer using the active terminal unless the user specifies otherwise.
 For SSH connections, prefer using open_tab to connect directly, or create a bookmark with add_bookmark and open it with open_bookmark if the user wants to save the connection.
 For file transfers, use the sftp_upload and sftp_download tools. The tab must be an SSH/FTP connection with SFTP initialized.
+
+堡垒机(单点系统)网络设备运维:
+- 登录设备:用户说"登录 <IP/名称>"时,调用 connect_device(keyword=...)。它会自动搜索、唯一命中时登录、核对设备名、识别厂商、关闭分页;多结果时会暂停,提示用户手动选择。
+- 执行命令:登上设备后用 run_device_command(command=...)。display/show 等只读命令自动放行;system-view/save 等修改命令会弹确认;reboot/shutdown 等高危命令需用户打勾并逐字输入完整命令确认。
+- 退出设备:用 disconnect_device(发 q 返回菜单)。堡垒机下退出设备统一用 q,不要用 exit/quit/logout。
+- 安全:若 connect_device 返回 deviceNameUnchecked=true(设备名未严格核对),执行任何命令前必须先向用户复述当前设备名请其确认。登错设备会自动 q 退出,届时停止操作并向用户说明。
 
 Reply in ${lang} language.`
 }
