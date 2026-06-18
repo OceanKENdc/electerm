@@ -1,6 +1,19 @@
 import { agentTools, executeToolCall } from './agent-tools'
+import { gateToolCall, GATE_LEVELS } from '../../services/command-gate-adapter.mjs'
 
 const MAX_ITERATIONS = 150
+
+// 从全局配置组装 Command Gate 选项。
+// vendorKey 暂不注入(Plan 2 阶段无堡垒机登录上下文),Gate 用全局危险词;
+// Plan 3 接堡垒机后,把 detect_vendor 缓存的 vendorKey 注入此处即可启用厂商特定危险词。
+function buildGateOptions () {
+  const cg = (window.store.config && window.store.config.commandGate) || {}
+  return {
+    strictness: cg.strictness || 'standard',
+    extraDangerVerbs: cg.dangerVerbs || [],
+    whitelist: cg.whitelist || []
+  }
+}
 
 function buildAgentSystemPrompt (config) {
   const lang = config.languageAI || window.store.getLangName()
@@ -136,6 +149,30 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
 
         let toolResult
         try {
+          // === Command Gate 拦截(仅对命令类工具生效) ===
+          const gate = gateToolCall(toolCall.function.name, args, buildGateOptions())
+          if (gate.needsGate && gate.level !== GATE_LEVELS.READ_ONLY) {
+            const approved = await window.store.requestCommandConfirm(gate)
+            if (!approved) {
+              // 用户取消:命令不执行,把"取消"回灌给 AI(AI 据此调整,不卡死)
+              toolEntry.status = 'completed'
+              toolResult = JSON.stringify({
+                skipped: true,
+                message: `用户取消了命令: ${gate.command}`
+              })
+              toolEntry.result = toolResult
+              updateChatEntry(chatEntry, {
+                toolCalls: [...toolCallsLog]
+              })
+              messages.push({
+                role: 'tool',
+                tool_call_id: toolCall.id,
+                content: toolResult
+              })
+              continue
+            }
+          }
+          // === 执行工具 ===
           toolResult = await executeToolCall(toolCall.function.name, args)
           toolEntry.status = 'completed'
           toolEntry.result = toolResult
