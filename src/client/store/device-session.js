@@ -1,0 +1,255 @@
+// 设备会话 mixin:让 AI 通过堡垒机(单点系统)半自动登录网络设备、执行运维命令、安全退出。
+//
+// 堡垒机是跑在一条 SSH 连接内的文本菜单程序(见 docs/skills/SKILL.md):
+//   菜单态 `[用户名]请输入 :`  →  搜索 `/keyword` + Enter  →  设备命令行态  →  `q` 回菜单
+// 本 mixin 把这条状态机暴露为三个工具方法:
+//   - mcpConnectDevice    半自动登录驱动(搜索→唯一命中自动 Enter→提示符核对→关分页)。多结果歧义时暂停让人手选。
+//   - mcpRunDeviceCommand 设备上执行命令(Gate 在 agent.js 层已拦截,此处只执行 + 清洗输出)。
+//   - mcpDisconnectDevice 发 q 退出设备,重置上下文回菜单态。
+//
+// 设备上下文挂在 tab.deviceSession(动态挂载,纯数据,不含密码/验证码)。
+// 安全红线:登录后核对提示符名与目标,不匹配立即 q 退出并中止,绝不在错设备上执行命令。
+import {
+  parseSearchResult,
+  parseSearchResultRow,
+  detectAndExtractDevicePrompt,
+  detectSessionState
+} from '../services/fortress-session.mjs'
+import { detectVendor } from '../services/vendor-detector.mjs'
+import { cleanOutput } from '../services/device-output-handler.mjs'
+
+// 退出/初始时的空态(菜单态)。
+function createEmptyDeviceSession () {
+  return {
+    sessionState: 'fortress_menu',
+    searchTarget: '',
+    searchResult: { totalRows: 0, currentRow: 0, totalPages: 0, isUnique: false },
+    deviceName: '',
+    expectedName: '',
+    resourceType: '',
+    vendorKey: '',
+    vendorLabel: '',
+    promptPatterns: [],
+    pager: '',
+    deviceNameUnchecked: false,
+    loginTimestamp: 0,
+    lastCommandTimestamp: 0
+  }
+}
+
+// 把 detectVendor 结果写进设备上下文(vendorKey/vendorLabel/promptPatterns/pager)。
+function applyVendor (ds, vendor) {
+  ds.vendorKey = vendor.vendorKey || ''
+  if (vendor.profile) {
+    ds.vendorLabel = vendor.profile.label || ''
+    // 浅拷贝正则数组,避免响应式代理污染 vendor-profiles 模块级常量
+    ds.promptPatterns = (vendor.profile.promptPatterns || []).slice()
+    ds.pager = typeof vendor.profile.pager === 'string' ? vendor.profile.pager : ''
+  }
+}
+
+export default Store => {
+  // 半自动登录:搜索 → 唯一命中自动 Enter → 提示符核对 → 厂商识别 → 关分页。
+  // 多结果 → needManualSelection(让用户手动选,不自动 Enter)。
+  Store.prototype.mcpConnectDevice = async function (args) {
+    const { store } = window
+    const tabId = args.tabId || store.activeTabId
+    if (!tabId) {
+      throw new Error('No active terminal')
+    }
+    const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) {
+      throw new Error('Tab not found: ' + tabId)
+    }
+    const keyword = args.keyword
+    if (!keyword) {
+      throw new Error('connect_device 需要 keyword(设备 IP 或名称)')
+    }
+
+    if (tab.deviceSession && tab.deviceSession.sessionState === 'device_session') {
+      throw new Error('已在设备会话,请先 disconnect_device 退出当前设备')
+    }
+
+    // 挂初始上下文(后续全程操作代理对象,改动触发响应式)
+    tab.deviceSession = createEmptyDeviceSession()
+    const ds = tab.deviceSession
+    ds.searchTarget = keyword
+
+    // 发搜索 /keyword + 回车
+    store.mcpSendTerminalCommand({ command: '/' + keyword, tabId, inputOnly: false })
+    const searchIdle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 10000, minWait: 1500, lines: 50 })
+    const searchResult = parseSearchResult(searchIdle.output)
+    ds.searchResult = searchResult
+
+    if (searchResult.totalRows === 0) {
+      throw new Error('搜索 "' + keyword + '" 无匹配,请确认设备 IP/名称或当前资源组')
+    }
+
+    // 多结果歧义 → 暂停,让人手动选(AI 不自动 Enter)
+    if (!searchResult.isUnique) {
+      return {
+        success: false,
+        needManualSelection: true,
+        totalRows: searchResult.totalRows,
+        sessionState: 'fortress_menu',
+        message: `搜索到 ${searchResult.totalRows} 条结果,无法自动确定唯一目标。请在终端用方向键选择目标设备并按 Enter 登录;登录成功后直接让我执行命令(我会自动恢复设备上下文)。`
+      }
+    }
+
+    // 唯一命中:尽力解析资源名/类型(解析不出则用 args.deviceName 兜底,再不行留空走"未核对"分支)
+    const row = parseSearchResultRow(searchIdle.output, keyword)
+    let expectedName = ''
+    if (row) {
+      expectedName = row.resourceName
+      ds.resourceType = row.resourceType
+    }
+    if (!expectedName) {
+      expectedName = args.deviceName || ''
+    }
+    if (!ds.resourceType && args.resourceType) {
+      ds.resourceType = args.resourceType
+    }
+    ds.expectedName = expectedName
+
+    // Enter 登录(空命令 + 回车)
+    store.mcpSendTerminalCommand({ command: '', tabId, inputOnly: false })
+    const loginIdle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 25000, minWait: 3000, lines: 100 })
+    const promptInfo = detectAndExtractDevicePrompt(loginIdle.output)
+    if (!promptInfo.found) {
+      // 可能是验证码/二次密码拦截(Plan 4 处理),此处报错让 AI 提示用户介入
+      const status = store.mcpGetTerminalStatus({ tabId })
+      throw new Error(
+        status.hasPasswordPrompt
+          ? '设备登录需要密码/验证码,请在终端手动输入完成登录(自动识别见后续版本)'
+          : '未检测到设备命令行提示符,登录可能未成功(等待超时)'
+      )
+    }
+
+    // === 设备名安全核对(红线) ===
+    ds.deviceName = promptInfo.promptName
+    if (expectedName) {
+      // 双向 includes:容忍提示符是资源名子串 / 带域名后缀(大小写无关)
+      const a = expectedName.toUpperCase()
+      const b = promptInfo.promptName.toUpperCase()
+      if (!a.includes(b) && !b.includes(a)) {
+        // 登错 → 立即 q 退出 + 重置 + 中止
+        store.mcpSendTerminalCommand({ command: 'q', tabId, inputOnly: false })
+        await store.mcpWaitForTerminalIdle({ tabId, timeout: 5000, minWait: 2000, lines: 20 })
+        tab.deviceSession = createEmptyDeviceSession()
+        throw new Error(`安全中止:登录后设备提示符名为 "${promptInfo.promptName}",与目标 "${expectedName}" 不匹配,已自动退出(q)。请确认目标设备。`)
+      }
+      ds.deviceNameUnchecked = false
+    } else {
+      // 无期望名:只确认进入了设备提示符形态,名字未经严格核对 → AI 需向用户复述确认
+      ds.deviceNameUnchecked = true
+    }
+
+    // 厂商识别(优先 resourceType,其次提示符形态)
+    applyVendor(ds, detectVendor({
+      resourceType: ds.resourceType || args.resourceType,
+      prompt: promptInfo.rawPromptLine
+    }))
+
+    ds.sessionState = 'device_session'
+    ds.loginTimestamp = Date.now()
+
+    // 关分页(登录后优先发,避免后续 --More-- 卡住 idle 检测)
+    if (ds.pager) {
+      store.mcpSendTerminalCommand({ command: ds.pager, tabId, inputOnly: false })
+      await store.mcpWaitForTerminalIdle({ tabId, timeout: 8000, minWait: 1500, lines: 30 })
+    }
+
+    return {
+      success: true,
+      deviceName: ds.deviceName,
+      vendorKey: ds.vendorKey,
+      vendorLabel: ds.vendorLabel,
+      deviceNameUnchecked: ds.deviceNameUnchecked,
+      sessionState: 'device_session',
+      message: ds.deviceNameUnchecked
+        ? `已登录设备(提示符:${ds.deviceName})。⚠ 设备名未能严格核对,执行命令前请先向用户复述该设备名请其确认。${ds.vendorLabel ? '厂商:' + ds.vendorLabel : ''}`
+        : `已登录设备 ${ds.deviceName}${ds.vendorLabel ? '(' + ds.vendorLabel + ')' : ''}`
+    }
+  }
+
+  // 在已登录设备上执行命令。Gate 在 agent.js 层已拦截分类,此处只执行 + 清洗输出。
+  // 若无上下文但终端确在设备态(用户手动登录),自动回退检测并重建上下文。
+  Store.prototype.mcpRunDeviceCommand = async function (args) {
+    const { store } = window
+    const tabId = args.tabId || store.activeTabId
+    if (!tabId) {
+      throw new Error('No active terminal')
+    }
+    const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) {
+      throw new Error('Tab not found: ' + tabId)
+    }
+    const command = args.command
+    if (!command) {
+      throw new Error('run_device_command 需要 command')
+    }
+
+    let ds = tab.deviceSession
+    if (!ds || ds.sessionState !== 'device_session') {
+      // 回退检测:探测终端当前态
+      const status = store.mcpGetTerminalStatus({ tabId })
+      const state = detectSessionState(status.output)
+      if (state !== 'device_session') {
+        throw new Error('当前不在设备命令行会话,请先 connect_device 登录设备')
+      }
+      // 自动重建上下文(处理用户手动登录后 AI 恢复)
+      const promptInfo = detectAndExtractDevicePrompt(status.output)
+      tab.deviceSession = createEmptyDeviceSession()
+      ds = tab.deviceSession
+      ds.sessionState = 'device_session'
+      ds.deviceName = promptInfo.promptName
+      ds.deviceNameUnchecked = true
+      applyVendor(ds, detectVendor({ prompt: promptInfo.rawPromptLine }))
+      ds.loginTimestamp = Date.now()
+    }
+
+    store.mcpSendTerminalCommand({ command, tabId, inputOnly: false })
+    ds.lastCommandTimestamp = Date.now()
+
+    const idle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 30000, lines: 100 })
+    const cleaned = cleanOutput(idle.output, ds.promptPatterns)
+
+    return {
+      success: !idle.timedOut,
+      output: cleaned,
+      lineCount: idle.lineCount,
+      timedOut: idle.timedOut,
+      deviceName: ds.deviceName,
+      vendorKey: ds.vendorKey,
+      sessionState: 'device_session'
+    }
+  }
+
+  // 退出设备:发 q(堡垒机约定,不用 exit/quit/logout),重置上下文回菜单态。
+  Store.prototype.mcpDisconnectDevice = async function (args) {
+    const { store } = window
+    const tabId = args.tabId || store.activeTabId
+    if (!tabId) {
+      throw new Error('No active terminal')
+    }
+    const tab = store.tabs.find(t => t.id === tabId)
+    if (!tab) {
+      throw new Error('Tab not found: ' + tabId)
+    }
+
+    const ds = tab.deviceSession
+    if (!ds || ds.sessionState !== 'device_session') {
+      tab.deviceSession = createEmptyDeviceSession()
+      return { success: true, message: '当前不在设备会话(设备上下文已重置)' }
+    }
+
+    const deviceName = ds.deviceName
+    store.mcpSendTerminalCommand({ command: 'q', tabId, inputOnly: false })
+    await store.mcpWaitForTerminalIdle({ tabId, timeout: 8000, minWait: 2000, lines: 30 })
+    tab.deviceSession = createEmptyDeviceSession()
+    return {
+      success: true,
+      message: `已退出设备 ${deviceName},返回堡垒机菜单(已发送 q)`
+    }
+  }
+}
