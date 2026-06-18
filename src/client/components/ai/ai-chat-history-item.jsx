@@ -14,6 +14,7 @@ import {
   CaretRightOutlined
 } from '@ant-design/icons'
 import { copy } from '../../common/clipboard'
+import { isAgentMode } from './ai-mode.mjs'
 
 export default function AIChatHistoryItem ({ item }) {
   const [showOutput, setShowOutput] = useState(true)
@@ -129,7 +130,7 @@ export default function AIChatHistoryItem ({ item }) {
       if (index !== -1) {
         window.store.aiChatHistory[index].pending = false
       }
-      if (mode === 'agent') {
+      if (isAgentMode(mode)) {
         startAgentRequest()
       } else {
         startRequest()
@@ -139,7 +140,7 @@ export default function AIChatHistoryItem ({ item }) {
 
   async function handleStop (e) {
     e.stopPropagation()
-    if (mode === 'agent') {
+    if (isAgentMode(mode)) {
       abortRef.current = true
       setIsStreaming(false)
       return
@@ -222,7 +223,7 @@ export default function AIChatHistoryItem ({ item }) {
   }
 
   function renderToolCalls () {
-    if (mode !== 'agent' || !toolCalls || !toolCalls.length) {
+    if (!isAgentMode(mode) || !toolCalls || !toolCalls.length) {
       return null
     }
     return (

@@ -14,6 +14,7 @@ import {
   aiChatModeLsKey
 } from '../../common/constants'
 import { getItem, setItem } from '../../common/safe-local-storage.js'
+import { normalizeMode, isAgentMode, layer1ValueOf, layer2ValueOf } from './ai-mode.mjs'
 import HelpIcon from '../common/help-icon'
 import { refsStatic } from '../common/ref'
 import './ai.styl'
@@ -23,16 +24,32 @@ const MAX_HISTORY = 100
 
 export default function AIChat (props) {
   const [prompt, setPrompt] = useState('')
-  const [mode, setMode] = useState(() => getItem(aiChatModeLsKey) || 'ask')
-  const isAgent = mode === 'agent'
+  // 旧 'agent'(Plan 5 前)归一为 'assist';非法/空值 → 'ask'(见 ai-mode.mjs)
+  const [mode, setMode] = useState(() => normalizeMode(getItem(aiChatModeLsKey)))
+  // assist/diagnose 都是"操作"模式(都走 runAgentLoop);ask 是纯问答
+  const isAgent = isAgentMode(mode)
   const submitDisabled = isAgent && props.agentRunning
 
   function handlePromptChange (e) {
     setPrompt(e.target.value)
   }
 
-  function handleModeChange (val) {
-    const m = val === 'Ask' ? 'ask' : 'agent'
+  // 第一层「问答 / 操作」:决定要不要碰终端
+  function handleLayer1Change (val) {
+    let m
+    if (val === '操作') {
+      // 已在操作模式(assist/diagnose)则保持当前子模式;问答切操作默认辅助
+      m = isAgentMode(mode) ? mode : 'assist'
+    } else {
+      m = 'ask'
+    }
+    setItem(aiChatModeLsKey, m)
+    setMode(m)
+  }
+
+  // 第二层「辅助 / 诊断」:仅操作模式下决定 AI 工作方式
+  function handleLayer2Change (val) {
+    const m = val === '诊断' ? 'diagnose' : 'assist'
     setItem(aiChatModeLsKey, m)
     setMode(m)
   }
@@ -165,11 +182,20 @@ export default function AIChat (props) {
         <Flex className='ai-chat-terminals' justify='space-between' align='center'>
           <Flex align='center'>
             <Segmented
-              options={['Ask', 'Agent']}
-              value={mode === 'ask' ? 'Ask' : 'Agent'}
-              onChange={handleModeChange}
+              options={['问答', '操作']}
+              value={layer1ValueOf(mode)}
+              onChange={handleLayer1Change}
               size='small'
             />
+            {isAgent && (
+              <Segmented
+                options={['辅助', '诊断']}
+                value={layer2ValueOf(mode)}
+                onChange={handleLayer2Change}
+                size='small'
+                className='mg1l'
+              />
+            )}
             {renderTabSelect()}
             <SettingOutlined
               onClick={toggleConfig}
