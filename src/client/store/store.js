@@ -28,6 +28,7 @@ import widgetsExtend from './widgets'
 import mcpHandlerExtend from './mcp-handler'
 import workspaceExtend from './workspace'
 import commandGateExtend from './command-gate'
+import deviceSessionExtend from './device-session'
 import isColorDark from '../common/is-color-dark'
 import { getReverseColor } from '../common/reverse-color'
 import { uniq } from 'lodash-es'
@@ -311,5 +312,6 @@ widgetsExtend(Store)
 mcpHandlerExtend(Store)
 workspaceExtend(Store)
 commandGateExtend(Store)
+deviceSessionExtend(Store)
 
 export const StateStore = Store
