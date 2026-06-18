@@ -13,7 +13,8 @@ import {
   parseSearchResult,
   parseSearchResultRow,
   detectAndExtractDevicePrompt,
-  detectSessionState
+  detectSessionState,
+  detectPasswordPrompt
 } from '../services/fortress-session.mjs'
 import { detectVendor } from '../services/vendor-detector.mjs'
 import { cleanOutput } from '../services/device-output-handler.mjs'
@@ -125,6 +126,23 @@ export default Store => {
       )
     }
 
+    // === 改密/二次密码/验证码态安全拦截(红线) ===
+    // 即使检测到了设备提示符,若 buffer 末尾是改密/密码/验证码提示,说明设备实际处于
+    // 非命令行交互态。此时绝不能继续——关分页命令、后续运维命令都会被当密码提交进改密框,
+    // 有改错密码、锁死设备的风险。不自动发 q(改密态 q 也可能被当输入),直接重置上下文中止。
+    const pwPrompt = detectPasswordPrompt(loginIdle.output)
+    if (pwPrompt.found) {
+      tab.deviceSession = createEmptyDeviceSession()
+      const kindText = pwPrompt.kind === 'change_password'
+        ? '修改密码'
+        : pwPrompt.kind === 'verification'
+          ? '输入验证码'
+          : '输入二次密码'
+      throw new Error(
+        `安全中止:设备登录后要求${kindText}(终端处于非命令行交互态)。请人工在终端完成${kindText}后再重新 connect_device。AI 绝不自动代填密码(命令会被当密码提交,有改错密码/锁死设备风险)。`
+      )
+    }
+
     // === 设备名安全核对(红线) ===
     ds.deviceName = promptInfo.promptName
     if (expectedName) {
@@ -193,6 +211,11 @@ export default Store => {
     if (!ds || ds.sessionState !== 'device_session') {
       // 回退检测:探测终端当前态
       const status = store.mcpGetTerminalStatus({ tabId })
+      // 改密态拦截:用户手动登录到改密态时,AI 恢复上下文同样会误判,先拦
+      const pwPrompt = detectPasswordPrompt(status.output)
+      if (pwPrompt.found) {
+        throw new Error('安全中止:当前终端处于改密/密码交互态,请人工处理后再操作(AI 不会自动代填密码)')
+      }
       const state = detectSessionState(status.output)
       if (state !== 'device_session') {
         throw new Error('当前不在设备命令行会话,请先 connect_device 登录设备')
