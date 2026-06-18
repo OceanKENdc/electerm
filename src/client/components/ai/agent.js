@@ -172,10 +172,20 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
           // === Command Gate 拦截(仅对命令类工具生效) ===
           const gate = gateToolCall(toolCall.function.name, args, buildGateOptions())
           if (gate.needsGate && gate.level !== GATE_LEVELS.READ_ONLY) {
+            // inline 确认:先写「待确认」态进工具卡(触发卡片自渲染确认 UI),再挂起等待用户在卡上确认/取消。
+            // Promise 机制不变(command-gate.js),只是确认入口从全局 Modal 移到这张卡上。
+            toolEntry.status = 'awaiting_confirm'
+            toolEntry.gate = gate // 含 command/level/reason,供卡片渲染预览与风险说明
+            updateChatEntry(chatEntry, {
+              toolCalls: [...toolCallsLog]
+            })
+
             const approved = await window.store.requestCommandConfirm(gate)
+
+            toolEntry.gate = null // 确认已结束,收起确认 UI
             if (!approved) {
-              // 用户取消:命令不执行,把"取消"回灌给 AI(AI 据此调整,不卡死)
-              toolEntry.status = 'completed'
+              // 用户取消:命令不执行,把「取消」回灌给 AI(AI 据此调整,不卡死)
+              toolEntry.status = 'rejected' // 区别于 completed(橙色「已取消」,而非绿色对勾)
               toolResult = JSON.stringify({
                 skipped: true,
                 message: `用户取消了命令: ${gate.command}`
@@ -191,6 +201,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
               })
               continue
             }
+            // approved:落回下方 executeToolCall,status 执行后置 completed
           }
           // === 执行工具 ===
           toolResult = await executeToolCall(toolCall.function.name, args)
