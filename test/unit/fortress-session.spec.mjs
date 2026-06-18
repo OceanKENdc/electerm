@@ -7,7 +7,8 @@ import {
   parseSearchResult,
   parseSearchResultRow,
   detectAndExtractDevicePrompt,
-  detectSessionState
+  detectSessionState,
+  detectPasswordPrompt
 } from '../../src/client/services/fortress-session.mjs'
 
 describe('fortress-session', () => {
@@ -162,6 +163,61 @@ describe('fortress-session', () => {
 
     test('无特征文本 → unknown', () => {
       assert.equal(detectSessionState('foo bar baz'), 'unknown')
+    })
+  })
+
+  describe('detectPasswordPrompt', () => {
+    test('改密流程"请输入原密码"→ change_password', () => {
+      const buf = 'Last login: Thu Jun 18 14:55:52 2026 from 133.58.27.38\nInfo: The max number of VTY users is 10\n请输入原密码 :'
+      const r = detectPasswordPrompt(buf)
+      assert.equal(r.found, true)
+      assert.equal(r.kind, 'change_password')
+    })
+
+    test('改密"请输入新密码"→ change_password', () => {
+      const r = detectPasswordPrompt('Logining remote host...\n请输入新密码 :')
+      assert.equal(r.found, true)
+      assert.equal(r.kind, 'change_password')
+    })
+
+    test('改密"请再输入新密码"→ change_password', () => {
+      const r = detectPasswordPrompt('请再输入新密码 :')
+      assert.equal(r.found, true)
+      assert.equal(r.kind, 'change_password')
+    })
+
+    test('真实验收场景:登录过渡 + 改密提示 → change_password', () => {
+      const buf = [
+        'Info: The max number of VTY users is 10, and the number',
+        'of current VTY users on line is 0.Connection closed by foreign host.',
+        '请输入原密码 : ********************************************',
+        '请输入新密码 :'
+      ].join('\n')
+      const r = detectPasswordPrompt(buf)
+      assert.equal(r.found, true)
+      assert.equal(r.kind, 'change_password')
+    })
+
+    test('二次密码 Password: 在末行 → password', () => {
+      const r = detectPasswordPrompt('some output\nPassword:')
+      assert.equal(r.found, true)
+      assert.equal(r.kind, 'password')
+    })
+
+    test('验证码 → verification', () => {
+      const r = detectPasswordPrompt('请输入短信验证码 : 1234')
+      assert.equal(r.found, true)
+      assert.equal(r.kind, 'verification')
+    })
+
+    test('正常设备命令行态(末尾提示符)→ found=false(不误伤)', () => {
+      const buf = 'Info: logged in\n<NE40E>'
+      assert.equal(detectPasswordPrompt(buf).found, false)
+    })
+
+    test('正文含 password 字样但末行是提示符 → 不误伤', () => {
+      const buf = 'snmp community password public\n<NE40E>'
+      assert.equal(detectPasswordPrompt(buf).found, false)
     })
   })
 })

@@ -102,3 +102,40 @@ export function detectSessionState (raw) {
   }
   return 'unknown'
 }
+
+// === 改密/二次密码/验证码交互态检测 ===
+// 交互式提示必出现在光标附近(末尾几行),只看 tail 能避开命令输出正文里偶现的
+// password/token 字样误伤。
+const PASSWORD_TAIL_LINES = 8
+
+// 改密流程(最危险:命令会被当密码提交 → 改错密码/锁死设备)。优先级最高。
+const CHANGE_PASSWORD_RE = /请(输入|再输入)(原|新)密码|原密码|新密码|[Oo]riginal\s+[Pp]assword|[Oo]ld\s+[Pp]assword|[Nn]ew\s+[Pp]assword|[Rr]e-?[Ee]nter|[Cc]onfirm\s+[Pp]assword|[Pp]assword\s+[Cc]hange/
+// 二次密码登录(交互提示必在末行)。
+const PASSWORD_LOGIN_RE = /[Pp]assword\s*[:：]|口令\s*[:：]|密码\s*[:：]/
+// 验证码 / 动态口令。
+const VERIFICATION_RE = /验证码|动态(密码|口令)|[Vv]erification\s*[Cc]ode|[Cc]aptcha/
+
+// 检测 buffer 是否处于改密 / 二次密码 / 验证码交互态 → { found, kind }。
+//   found=false = 正常(末尾是命令行提示符或无密码特征,可继续操作)。
+//   kind: 'change_password'(改密) | 'verification'(验证码) | 'password'(二次密码登录)。
+//   安全用途:connect_device 登录后若命中 → 立即中止,绝不发关分页/后续命令
+//   (否则命令会被当密码提交进改密框,有改错密码、锁死设备的风险)。
+export function detectPasswordPrompt (raw) {
+  const cleaned = stripAnsi(String(raw == null ? '' : raw))
+  const lines = cleaned.split('\n').map(l => l.trim()).filter(Boolean)
+  if (!lines.length) {
+    return { found: false, kind: '' }
+  }
+  const tail = lines.slice(-PASSWORD_TAIL_LINES).join('\n')
+  if (CHANGE_PASSWORD_RE.test(tail)) {
+    return { found: true, kind: 'change_password' }
+  }
+  if (VERIFICATION_RE.test(tail)) {
+    return { found: true, kind: 'verification' }
+  }
+  // 二次密码登录:交互提示必在最后一行,只看末行以降低误伤。
+  if (PASSWORD_LOGIN_RE.test(lines[lines.length - 1])) {
+    return { found: true, kind: 'password' }
+  }
+  return { found: false, kind: '' }
+}
