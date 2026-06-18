@@ -100,6 +100,17 @@ describe('fortress-session', () => {
     test('空 keyword 返回 null', () => {
       assert.equal(parseSearchResultRow(table, ''), null)
     })
+
+    test('关键词大小写与表格不一致时仍命中(大小写无关)', () => {
+      // 真实场景:用户输入小写设备名,堡垒机表格里是大写
+      const tableCaseMismatch = [
+        '智能网管IP    原始IP         资源名称                          资源类型',
+        '133.58.62.2  133.58.62.2   SC-YAQJ-QJJ5F-DSW-3.MAN.9306     S9306'
+      ].join('\n')
+      const r = parseSearchResultRow(tableCaseMismatch, 'sc-yaqj-qjj5f-dsw-3.man.9306')
+      assert.equal(r.resourceName, 'SC-YAQJ-QJJ5F-DSW-3.MAN.9306')
+      assert.equal(r.resourceType, 'S9306')
+    })
   })
 
   describe('detectAndExtractDevicePrompt', () => {

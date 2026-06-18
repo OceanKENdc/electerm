@@ -43,8 +43,9 @@ export function parseSearchResultRow (raw, keyword) {
   }
   const cleaned = stripAnsi(raw)
   const lines = cleaned.split('\n').map(l => l.trim()).filter(Boolean)
-  // 找包含 keyword 的行(设备数据行含 IP/资源名;表头通常不含具体值,故不命中)
-  const hit = lines.find(l => l.includes(keyword))
+  // 找包含 keyword 的行(大小写无关:用户常输小写设备名/关键字,表格里是大写)
+  const kw = keyword.toLowerCase()
+  const hit = lines.find(l => l.toLowerCase().includes(kw))
   if (!hit) {
     return null
   }
