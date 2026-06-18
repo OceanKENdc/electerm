@@ -1,6 +1,7 @@
 import { agentTools, executeToolCall } from './agent-tools'
-import { gateToolCall, GATE_LEVELS } from '../../services/command-gate-adapter.mjs'
+import { gateToolCall } from '../../services/command-gate-adapter.mjs'
 import { buildDiagnoseGuideText, buildAssistGuideText } from '../../services/agent-diagnose-prompt.mjs'
+import { decideGateAction, GATE_ACTIONS } from '../../services/gate-policy.mjs'
 
 const MAX_ITERATIONS = 150
 
@@ -169,11 +170,29 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
 
         let toolResult
         try {
-          // === Command Gate 拦截(仅对命令类工具生效) ===
+          // === Command Gate 决策(辅助=每步确认 / 诊断=只读放行 + 修改/高危拦截) ===
+          // 决策矩阵抽到 gate-policy.mjs 纯函数(可单测);此处只按 action 执行。
           const gate = gateToolCall(toolCall.function.name, args, buildGateOptions())
-          if (gate.needsGate && gate.level !== GATE_LEVELS.READ_ONLY) {
-            // inline 确认:先写「待确认」态进工具卡(触发卡片自渲染确认 UI),再挂起等待用户在卡上确认/取消。
-            // Promise 机制不变(command-gate.js),只是确认入口从全局 Modal 移到这张卡上。
+          const decision = decideGateAction(chatEntry.mode, gate)
+
+          if (decision.action === GATE_ACTIONS.BLOCK) {
+            // 诊断模式禁止修改/高危:不执行,把拦截原因回灌给 AI(它会提示用户切辅助)
+            toolEntry.status = 'rejected'
+            toolResult = JSON.stringify({ skipped: true, message: decision.reason })
+            toolEntry.result = toolResult
+            updateChatEntry(chatEntry, {
+              toolCalls: [...toolCallsLog]
+            })
+            messages.push({
+              role: 'tool',
+              tool_call_id: toolCall.id,
+              content: toolResult
+            })
+            continue
+          }
+
+          if (decision.action === GATE_ACTIONS.CONFIRM) {
+            // inline 确认:先写「待确认」态进工具卡(触发卡片自渲染确认 UI),再挂起等待用户确认/取消
             toolEntry.status = 'awaiting_confirm'
             toolEntry.gate = gate // 含 command/level/reason,供卡片渲染预览与风险说明
             updateChatEntry(chatEntry, {
@@ -203,7 +222,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
             }
             // approved:落回下方 executeToolCall,status 执行后置 completed
           }
-          // === 执行工具 ===
+          // === 执行工具(auto_run 或 approved 后) ===
           toolResult = await executeToolCall(toolCall.function.name, args)
           toolEntry.status = 'completed'
           toolEntry.result = toolResult

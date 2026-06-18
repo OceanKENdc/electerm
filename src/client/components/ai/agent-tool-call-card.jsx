@@ -96,9 +96,10 @@ export default function AgentToolCallCard ({ toolCall }) {
     }
     const { command, level, reason } = toolCall.gate
     const isHighRisk = level === GATE_LEVELS.HIGH_RISK
+    const isModify = level === GATE_LEVELS.MODIFY
     const canConfirm = isHighRisk ? (acknowledged && typed === command) : true
     return (
-      <div className={`cmd-confirm-inline ${isHighRisk ? 'high-risk' : 'modify'}`}>
+      <div className={`cmd-confirm-inline ${isHighRisk ? 'high-risk' : isModify ? 'modify' : 'read-only'}`}>
         <div className='cmd-preview'>
           <div className='cmd-label'>即将执行的命令:</div>
           <pre className='cmd-text'>{command}</pre>
@@ -130,9 +131,13 @@ export default function AgentToolCallCard ({ toolCall }) {
               </div>
             </div>
             )
-          : (
-            <div className='modify-warn'>这是修改操作,可能影响业务。确认执行?</div>
-            )}
+          : isModify
+            ? (
+              <div className='modify-warn'>这是修改操作,可能影响业务。确认执行?</div>
+              )
+            : (
+              <div className='read-only-hint'>这是只读命令,无风险。确认执行?</div>
+              )}
         <div className='cmd-actions'>
           <button className='cmd-cancel' onClick={() => window.store.rejectCommandConfirm()}>取消</button>
           <button
