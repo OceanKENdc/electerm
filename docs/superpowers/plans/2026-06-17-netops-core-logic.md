@@ -754,3 +754,23 @@ Expected: 无未提交的 `src/client/services/` 或 `test/unit/*.spec.mjs` 改�
 - 这是后续 Plan 2(agent 工具集成 + Command Gate 确认弹窗 UI)、Plan 3(堡垒机设备路由 + `run_device_command`)、Plan 4(验证码检测)、Plan 5(双模式 UI + agent 编排)的共享地基。
 
 > **说明:** 本计划只覆盖设计文档(spec)第 4.2 / 4.3 / 4.4 节的**纯逻辑部分**。UI 组件、agent 工具挂载、终端 I/O 集成、配置字段 schema 同步在后续计划。
+
+---
+
+## 已知后续项(待修复)
+
+Plan 1 最终整体审查发现,均为低频 / 不影响地基稳定性,记录留待后续 Plan 迭代时修复。**不属于 Plan 2 范围,可在任意后续阶段顺手处理。**
+
+### F1. vendor-detector 短型号代码子串误命中(Important)
+
+- **文件:** `src/client/services/vendor-detector.mjs` — `matchResourceType`(`rt.includes(token)` 纯子串匹配)
+- **问题:** 华为含 `'AR'`、烽火含 `'FH'` 这种 2 字符 token,理论上会命中任何含该子串的资源类型字符串(如 `'STAR-xxx'` 含 `AR`)。
+- **影响:** 厂商识别优先级 2(资源类型)可能在极端情况下误判;但优先级 1(书签字段)有纠正机会,且运营商 4A 资源类型字段多为结构化设备型号,实际冲突概率低。
+- **建议修法:** 真实接入单点系统、看到实际资源类型字段格式后,改用精确匹配 / `startsWith` / 对 ≤3 字符短 token 加边界约束,并补对应锁定测试。
+
+### F2. vendor-detector 的 source 字段语义不精确(Minor)
+
+- **文件:** `src/client/services/vendor-detector.mjs` — `matchKeywords`
+- **问题:** 通过 `prompt` 参数命中关键字时,返回的 `source` 仍是 `'versionOutput'`,无法区分命中来自提示符还是版本输出。
+- **影响:** 不影响识别正确性(`vendorKey` / `profile` 正确),仅 `source` 语义不精确,给调试 / 日志追踪带来困惑。
+- **建议修法:** `matchKeywords` 区分返回 `'prompt'` vs `'versionOutput'`,或文档注明 `'versionOutput'` 涵盖两者。
