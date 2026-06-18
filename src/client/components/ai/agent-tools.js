@@ -1,5 +1,6 @@
 import { z } from '../../common/zod'
 import { bookmarkSchemas } from '../../common/bookmark-schemas'
+import { detectVendor } from '../../services/vendor-detector.mjs'
 
 function buildAddBookmarkParameters () {
   const typeProperties = {}
@@ -442,6 +443,26 @@ export const agentTools = [
         required: ['taskId']
       }
     }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'detect_vendor',
+      description: '识别当前网络设备的厂商(华为/中兴/烽火贝尔瑞斯康达/思科H3C锐捷等)。传入设备终端提示符(如 "<NE40E>")或 display version / show version 的输出文本,返回识别到的厂商 key、label、命中来源。只读,不执行任何命令。用于后续命令的厂商适配与风险判断。',
+      parameters: {
+        type: 'object',
+        properties: {
+          prompt: {
+            type: 'string',
+            description: '设备终端提示符文本(如 "<NE40E>"、"Switch#")。可选。'
+          },
+          versionOutput: {
+            type: 'string',
+            description: 'display version / show version 命令的输出文本。可选。prompt 与 versionOutput 至少传一个。'
+          }
+        }
+      }
+    }
   }
 ]
 
@@ -511,6 +532,8 @@ export async function executeToolCall (toolName, args) {
       return JSON.stringify(await store.mcpGetBackgroundTaskLog(args))
     case 'cancel_background_task':
       return JSON.stringify(await store.mcpCancelBackgroundTask(args))
+    case 'detect_vendor':
+      return JSON.stringify(detectVendor(args))
     default:
       throw new Error(`Unknown agent tool: ${toolName}`)
   }
