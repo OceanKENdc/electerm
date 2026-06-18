@@ -35,6 +35,16 @@ describe('vendor-detector', () => {
     assert.equal(r.vendorKey, 'ciscoH3cRuijie')
   })
 
+  test('优先级3:纯提示符形态 <NE40E> 命中华为(无厂商名关键字,靠形态正则兜底)', () => {
+    const r = detectVendor({ prompt: '<NE40E>' })
+    assert.equal(r.vendorKey, 'huawei')
+  })
+
+  test('优先级3:纯提示符形态 [HUAWEI] 系统视图命中华为', () => {
+    const r = detectVendor({ prompt: '[HUAWEI]' })
+    assert.equal(r.vendorKey, 'huawei')
+  })
+
   test('书签字段优先于资源类型', () => {
     const r = detectVendor({ vendor: 'zte', resourceType: 'NE40E' })
     assert.equal(r.vendorKey, 'zte')

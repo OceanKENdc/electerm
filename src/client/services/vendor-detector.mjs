@@ -36,10 +36,24 @@ function matchResourceType (resourceType) {
 
 function matchKeywords (prompt, versionOutput) {
   const text = [prompt, versionOutput].filter(Boolean).join('\n')
+  // 3a. 厂商名/系统名关键字(强信号:版本输出或提示符里带厂商字面量时,确定性高)
   for (const key of listVendorKeys()) {
     const kws = vendorProfiles[key].detect.promptKeywords || []
     if (kws.some(k => text.includes(k))) {
       return key
+    }
+  }
+  // 3b. 提示符形态正则(弱信号,仅当关键字全未命中时启用):识别不带厂商名的纯提示符。
+  //     如 <NE40E> / [HUAWEI] → 华为(<> / [] 仅华为用)。
+  //     局限:name# 形态 hillstone/ciscoH3cRuijie/zte/fhBell 共用、无法区分,取遍历顺序首个;
+  //     真正区分需靠 versionOutput 关键字或堡垒机 resourceType。
+  if (prompt) {
+    const promptLine = String(prompt).trim()
+    for (const key of listVendorKeys()) {
+      const patterns = vendorProfiles[key].promptPatterns || []
+      if (patterns.some(re => re.test(promptLine))) {
+        return key
+      }
     }
   }
   return null
