@@ -463,6 +463,72 @@ export const agentTools = [
         }
       }
     }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'connect_device',
+      description: '通过堡垒机(单点系统)半自动登录网络设备:在堡垒机菜单态用 /keyword 搜索设备,唯一命中时自动登录、核对设备提示符、识别厂商、关闭分页。多结果歧义时暂停让用户手动选择(此时不自动登录)。仅在当前处于堡垒机菜单状态时调用;若已登录设备,请先 disconnect_device。',
+      parameters: {
+        type: 'object',
+        properties: {
+          keyword: {
+            type: 'string',
+            description: '搜索关键词,通常是设备 IP(如 "133.58.62.2")或设备名/资源组关键字。'
+          },
+          deviceName: {
+            type: 'string',
+            description: '可选。预期的设备资源名称,用于登录后核对是否登对设备。能从搜索结果解析出时无需提供。'
+          },
+          resourceType: {
+            type: 'string',
+            description: '可选。预期设备资源类型(如 "NE40E"),辅助厂商识别。能从搜索结果解析出时无需提供。'
+          },
+          tabId: {
+            type: 'string',
+            description: '堡垒机 SSH 终端的 tab ID。省略则用当前活动终端。'
+          }
+        },
+        required: ['keyword']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'run_device_command',
+      description: '在已登录的网络设备上执行命令(经过厂商感知的命令闸门:display/show 等只读命令自动放行,system-view/save 等修改命令会弹确认,reboot/shutdown 等高危命令需打勾并逐字输入完整命令确认)。返回清洗后的命令输出。需先用 connect_device 登录设备,或用户已手动登录。',
+      parameters: {
+        type: 'object',
+        properties: {
+          command: {
+            type: 'string',
+            description: '要执行的设备命令(如 "display version"、"show interface")。不含换行,会自动追加回车。'
+          },
+          tabId: {
+            type: 'string',
+            description: '终端 tab ID。省略则用当前活动终端。'
+          }
+        },
+        required: ['command']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'disconnect_device',
+      description: '退出当前网络设备会话:发送 q 返回堡垒机菜单,并清空设备上下文。在堡垒机环境下退出设备统一用 q(不要用 exit/quit/logout)。',
+      parameters: {
+        type: 'object',
+        properties: {
+          tabId: {
+            type: 'string',
+            description: '终端 tab ID。省略则用当前活动终端。'
+          }
+        }
+      }
+    }
   }
 ]
 
@@ -534,6 +600,12 @@ export async function executeToolCall (toolName, args) {
       return JSON.stringify(await store.mcpCancelBackgroundTask(args))
     case 'detect_vendor':
       return JSON.stringify(detectVendor(args))
+    case 'connect_device':
+      return JSON.stringify(await store.mcpConnectDevice(args))
+    case 'run_device_command':
+      return JSON.stringify(await store.mcpRunDeviceCommand(args))
+    case 'disconnect_device':
+      return JSON.stringify(await store.mcpDisconnectDevice(args))
     default:
       throw new Error(`Unknown agent tool: ${toolName}`)
   }
