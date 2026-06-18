@@ -1,5 +1,6 @@
 import { agentTools, executeToolCall } from './agent-tools'
 import { gateToolCall, GATE_LEVELS } from '../../services/command-gate-adapter.mjs'
+import { buildDiagnoseGuideText, buildAssistGuideText } from '../../services/agent-diagnose-prompt.mjs'
 
 const MAX_ITERATIONS = 150
 
@@ -18,9 +19,19 @@ function buildGateOptions () {
   }
 }
 
-function buildAgentSystemPrompt (config) {
+function buildAgentSystemPrompt (config, mode = 'assist') {
   const lang = config.languageAI || window.store.getLangName()
   const baseRole = config.roleAI || 'You are a helpful assistant.'
+  // 当前设备厂商(复用 Gate 的取法);未登录设备时为空,诊断指引降级为通用文本
+  const vendorKey = buildGateOptions().vendorKey || ''
+  // 操作模式(assist/diagnose)的"工作方式"指引,追加在通用段落之后;ask 走不到此 prompt
+  let modeGuide = ''
+  if (mode === 'diagnose') {
+    modeGuide = buildDiagnoseGuideText(vendorKey)
+  } else if (mode === 'assist') {
+    modeGuide = buildAssistGuideText()
+  }
+  const modeSection = modeGuide ? `\n\n${modeGuide}` : ''
   return `${baseRole}
 
 You are operating inside electerm, a terminal/SSH client. You have access to tools that let you:
@@ -43,7 +54,7 @@ For file transfers, use the sftp_upload and sftp_download tools. The tab must be
 - 退出设备:用 disconnect_device(发 q 返回菜单)。堡垒机下退出设备统一用 q,不要用 exit/quit/logout。
 - 安全:若 connect_device 返回 deviceNameUnchecked=true(设备名未严格核对),执行任何命令前必须先向用户复述当前设备名请其确认。登错设备会自动 q 退出,届时停止操作并向用户说明。
 
-Reply in ${lang} language.`
+Reply in ${lang} language.${modeSection}`
 }
 
 function updateChatEntry (chatEntry, updates) {
@@ -71,7 +82,7 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
   window.store.agentRunning = true
   try {
     const messages = [
-      { role: 'system', content: buildAgentSystemPrompt(config) },
+      { role: 'system', content: buildAgentSystemPrompt(config, chatEntry.mode) },
       { role: 'user', content: chatEntry.prompt }
     ]
     const toolCallsLog = []
