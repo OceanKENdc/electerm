@@ -448,7 +448,7 @@ export const agentTools = [
     type: 'function',
     function: {
       name: 'detect_vendor',
-      description: '识别当前网络设备的厂商(华为/中兴/烽火贝尔瑞斯康达/思科H3C锐捷等)。传入设备终端提示符(如 "<NE40E>")或 display version / show version 的输出文本,返回识别到的厂商 key、label、命中来源。只读,不执行任何命令。用于后续命令的厂商适配与风险判断。',
+      description: '识别当前网络设备的厂商(华为/中兴/烽火贝尔瑞斯康达/思科H3C锐捷等)。传入设备终端提示符(如 "<NE40E>")或 display version / show version 的输出文本,返回识别到的厂商 key、label、命中来源。只读,不执行任何命令。仅在用户手动登录且上下文丢失(如刚启动对话)时调用;connect_device 已自动识别厂商,正常登录流程无需调用此工具。',
       parameters: {
         type: 'object',
         properties: {
@@ -497,7 +497,7 @@ export const agentTools = [
     type: 'function',
     function: {
       name: 'run_device_command',
-      description: '在已登录的网络设备上执行命令(经过厂商感知的命令闸门:display/show 等只读命令自动放行,system-view/save 等修改命令会弹确认,reboot/shutdown 等高危命令需打勾并逐字输入完整命令确认)。返回清洗后的命令输出。需先用 connect_device 登录设备,或用户已手动登录。',
+      description: '在已登录的网络设备上执行命令(经过厂商感知的命令闸门:display/show 等只读命令自动放行,system-view/save 等修改命令会弹确认,reboot/shutdown 等高危命令需打勾并逐字输入完整命令确认)。返回字段含 output/cleaned输出、deviceName、vendorKey(厂商标识,如 huawei/ciscoH3cRuijie/zte)、sessionState、timedOut(命令是否超时,最多重试1次)、errorCode(如 command_timeout)。需先用 connect_device 登录设备,或用户已手动登录。',
       parameters: {
         type: 'object',
         properties: {

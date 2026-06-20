@@ -22,7 +22,6 @@ describe('command-gate', () => {
   })
 
   test('display current-configuration 是只读(不误判为修改)', () => {
-    // configuration 含 config 子串,必须用双侧词边界避免误命中修改词 config
     const r = classifyCommand('display current-configuration', 'huawei')
     assert.equal(r.level, GATE_LEVELS.READ_ONLY)
   })
@@ -86,5 +85,47 @@ describe('command-gate', () => {
   test('返回结果含可读 reason', () => {
     const r = classifyCommand('shutdown', 'huawei')
     assert.ok(typeof r.reason === 'string' && r.reason.length > 0)
+  })
+
+  // === P1 补充:新增命令库中高频只读命令不应误判 ===
+
+  test('display arp | include 1.2.3.4 判为只读', () => {
+    const r = classifyCommand('display arp | include 1.2.3.4', 'huawei')
+    assert.equal(r.level, GATE_LEVELS.READ_ONLY)
+  })
+
+  test('display mac-address 判为只读', () => {
+    const r = classifyCommand('display mac-address', 'huawei')
+    assert.equal(r.level, GATE_LEVELS.READ_ONLY)
+  })
+
+  test('display saved-configuration 判为只读', () => {
+    const r = classifyCommand('display saved-configuration', 'huawei')
+    assert.equal(r.level, GATE_LEVELS.READ_ONLY)
+  })
+
+  test('display transceiver diagnosis 判为只读', () => {
+    const r = classifyCommand('display transceiver diagnosis', 'huawei')
+    assert.equal(r.level, GATE_LEVELS.READ_ONLY)
+  })
+
+  test('show mac address-table 判为只读(思科)', () => {
+    const r = classifyCommand('show mac address-table', 'ciscoH3cRuijie')
+    assert.equal(r.level, GATE_LEVELS.READ_ONLY)
+  })
+
+  test('show interfaces transceiver 判为只读(思科)', () => {
+    const r = classifyCommand('show interfaces transceiver', 'ciscoH3cRuijie')
+    assert.equal(r.level, GATE_LEVELS.READ_ONLY)
+  })
+
+  test('display ospf peer 判为只读', () => {
+    const r = classifyCommand('display ospf peer', 'huawei')
+    assert.equal(r.level, GATE_LEVELS.READ_ONLY)
+  })
+
+  test('reboot 判为高危(全局)', () => {
+    const r = classifyCommand('reboot', 'huawei')
+    assert.equal(r.level, GATE_LEVELS.HIGH_RISK)
   })
 })

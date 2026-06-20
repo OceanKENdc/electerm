@@ -4,10 +4,11 @@
  */
 
 import uid from '../common/uid'
-import { settingMap } from '../common/constants'
+import { settingMap, statusMap } from '../common/constants'
 import { refs, refsTabs } from '../components/common/ref'
 import { runCmd } from '../components/terminal/terminal-apis'
 import deepCopy from 'json-deep-copy'
+import { makeDeviceError } from './device-session.js'
 import {
   getLocalFileInfo,
   getRemoteFileInfo
@@ -530,6 +531,15 @@ export default Store => {
       throw new Error('No command provided')
     }
 
+    // socket 存活校验(设备命令路径):避免 CLOSED 时 xterm 抛 'Attach addon socket is closed'
+    const term = refs.get('term-' + tabId)
+    if (term && term.attachAddon) {
+      const sock = term.attachAddon._socket
+      if (!sock || sock.readyState !== WebSocket.OPEN) {
+        throw makeDeviceError('socket_closed', '终端连接已断开(socket 非 OPEN)')
+      }
+    }
+
     store.runQuickCommand(command, args.inputOnly || false, tabId)
 
     return {
@@ -708,11 +718,16 @@ export default Store => {
       }
     }
 
+    // 【新增】获取 tab 对象以判断连接是否存活(tab.status=error 表示 socket 已断)
+    const tab = store.tabs.find(t => t.id === tabId)
+
     return {
       tabId,
       isRunning: onData === 'feed',
       hasPasswordPrompt: onData === 'password',
       isIdle: !onData,
+      // 【新增】唯一可信连接状态源:用于 AI 结构化错误判定(连接死→不重试)
+      connectionAlive: tab && tab.status !== statusMap.error,
       output,
       lineCount
     }

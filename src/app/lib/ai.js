@@ -4,6 +4,22 @@ const log = require('../common/log')
 const defaultSettings = require('../common/config-default')
 const { createProxyAgent } = require('./proxy-agent')
 
+// 从 content 中提取 <think>...</think> 标签(兜底方案)。
+// 返回 { reasoning, cleanContent };无标签时 reasoning=''、cleanContent 原样返回。
+// 支持多个 think 块(全部拼接到 reasoning)。
+function extractThinkTags (content) {
+  if (typeof content !== 'string' || !content.includes('<think>')) {
+    return { reasoning: '', cleanContent: content }
+  }
+  const blocks = [...content.matchAll(/<think>([\s\S]*?)<\/think>/g)]
+  if (!blocks.length) {
+    return { reasoning: '', cleanContent: content }
+  }
+  const reasoning = blocks.map(m => m[1].trim()).join('\n\n')
+  const cleanContent = content.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+  return { reasoning, cleanContent }
+}
+
 // Store for ongoing streaming sessions
 const streamingSessions = new Map()
 
@@ -48,7 +64,7 @@ const createAIClient = (baseURL, apiKey, proxy) => {
   return axios.create(config)
 }
 
-exports.AIchatWithTools = async (messages, model, baseURL, path, apiKey, proxy, tools) => {
+exports.AIchatWithTools = async (messages, model, baseURL, path, apiKey, proxy, tools, thinking) => {
   try {
     const client = createAIClient(baseURL, apiKey, proxy)
     const requestData = {
@@ -59,10 +75,25 @@ exports.AIchatWithTools = async (messages, model, baseURL, path, apiKey, proxy, 
     if (tools && tools.length) {
       requestData.tools = tools
     }
+    // qwen3 thinking 开关(vLLM 原生 chat_template_kwargs + 顶层兜底)
+    if (thinking === true || thinking === false) {
+      requestData.chat_template_kwargs = { enable_thinking: thinking }
+      requestData.enable_thinking = thinking
+    }
     const response = await client.post(path, requestData)
     const choice = response.data.choices[0]
+    const message = choice.message || {}
+    // 提取思考过程:优先 reasoning_content(vLLM 原生解析),兜底从 content 解析 <think> 标签
+    let reasoning = message.reasoning_content || ''
+    let finalContent = message.content || ''
+    if (!reasoning) {
+      const extracted = extractThinkTags(finalContent)
+      reasoning = extracted.reasoning
+      finalContent = extracted.cleanContent
+    }
     return {
-      message: choice.message
+      message: { ...message, content: finalContent },
+      reasoning
     }
   } catch (e) {
     log.error('AI chat with tools error', e)
@@ -78,7 +109,8 @@ exports.AIchat = async (
   path = defaultSettings.apiPathAI,
   apiKey,
   proxy = defaultSettings.proxyAI,
-  stream = true
+  stream = true,
+  thinking
 ) => {
   try {
     const client = createAIClient(baseURL, apiKey, proxy)
@@ -103,6 +135,12 @@ exports.AIchat = async (
       stream: useStream
     }
 
+    // qwen3 thinking 开关(vLLM 原生 chat_template_kwargs + 顶层兜底)
+    if (thinking === true || thinking === false) {
+      requestData.chat_template_kwargs = { enable_thinking: thinking }
+      requestData.enable_thinking = thinking
+    }
+
     if (useStream) {
       // For streaming responses, initiate streaming and return session info
       const response = await client.post(path, requestData, {
@@ -113,6 +151,7 @@ exports.AIchat = async (
       const sessionData = {
         stream: response.data,
         content: '',
+        reasoning: '',
         completed: false,
         error: null
       }
@@ -131,9 +170,18 @@ exports.AIchat = async (
     } else {
       // For non-streaming responses (command suggestions and when stream=false)
       const response = await client.post(path, requestData)
-
+      const message = response.data.choices[0].message || {}
+      // 提取思考过程:兜底从 content 解析 <think> 标签
+      let reasoning = message.reasoning_content || ''
+      let finalContent = message.content || ''
+      if (!reasoning) {
+        const extracted = extractThinkTags(finalContent)
+        reasoning = extracted.reasoning
+        finalContent = extracted.cleanContent
+      }
       return {
-        response: response.data.choices[0].message.content,
+        response: finalContent,
+        reasoning,
         isStream: false
       }
     }
@@ -158,6 +206,7 @@ exports.getStreamContent = (sessionId) => {
 
   const result = {
     content: session.content,
+    reasoning: session.reasoning,
     hasMore: !session.completed,
     isStream: true
   }
@@ -194,8 +243,20 @@ function processStream (sessionId, sessionData) {
       if (line.startsWith('data: ')) {
         try {
           const data = JSON.parse(line.slice(6))
-          if (data.choices && data.choices[0] && data.choices[0].delta && data.choices[0].delta.content) {
-            sessionData.content += data.choices[0].delta.content
+          if (data.choices && data.choices[0] && data.choices[0].delta) {
+            const delta = data.choices[0].delta
+            if (delta.content) {
+              // 流式兜底:若 content 含 <think> 标签(后端未解析 reasoning_content),剥离并转存
+              const extracted = extractThinkTags(delta.content)
+              if (extracted.reasoning) {
+                sessionData.reasoning += extracted.reasoning
+              }
+              sessionData.content += extracted.cleanContent
+            }
+            // qwen3 thinking:reasoning_content 累加(vLLM 流式返回 delta.reasoning_content)
+            if (delta.reasoning_content) {
+              sessionData.reasoning += delta.reasoning_content
+            }
           }
         } catch (e) {
           log.error('Error parsing stream data:', e)

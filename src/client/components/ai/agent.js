@@ -2,8 +2,20 @@ import { agentTools, executeToolCall } from './agent-tools'
 import { gateToolCall } from '../../services/command-gate-adapter.mjs'
 import { buildDiagnoseGuideText, buildAssistGuideText } from '../../services/agent-diagnose-prompt.mjs'
 import { decideGateAction, GATE_ACTIONS } from '../../services/gate-policy.mjs'
+import { decideThinking } from '../../services/thinking-policy.mjs'
 
 const MAX_ITERATIONS = 150
+
+// 设备错误 → AI 应做的下一步(与 device-session.js 的 makeDeviceError 对应)
+const SUGGESTED_ACTION = {
+  socket_closed: 'stop_and_report',
+  need_password: 'stop_wait_human',
+  need_manual_selection: 'stop_wait_human',
+  search_no_match: 'stop_confirm_input',
+  prompt_not_detected: 'retry_once_then_stop',
+  device_mismatch: 'stop_confirm_target',
+  command_timeout: 'retry_once_then_stop'
+}
 
 // 从全局配置组装 Command Gate 选项。
 // vendorKey 取自当前 tab 的设备会话上下文:登上网络设备后自动启用该厂商的危险词,
@@ -22,40 +34,37 @@ function buildGateOptions () {
 
 function buildAgentSystemPrompt (config, mode = 'assist') {
   const lang = config.languageAI || window.store.getLangName()
-  const baseRole = config.roleAI || 'You are a helpful assistant.'
-  // 当前设备厂商(复用 Gate 的取法);未登录设备时为空,诊断指引降级为通用文本
+  // agent 模式用独立角色,不沿用 ask 模式的 roleAI(那是单轮命令建议遗留文案)
+  const baseRole = '你是网络运维助手,职责是通过堡垒机登录网络设备、执行运维命令(查询/诊断/巡检/配置),并将结果清晰汇报给用户。'
+  // 当前设备厂商(复用 Gate 的取法);未登录设备时为空,诊断/辅助指引降级为通用文本
   const vendorKey = buildGateOptions().vendorKey || ''
   // 操作模式(assist/diagnose)的"工作方式"指引,追加在通用段落之后;ask 走不到此 prompt
   let modeGuide = ''
   if (mode === 'diagnose') {
     modeGuide = buildDiagnoseGuideText(vendorKey)
   } else if (mode === 'assist') {
-    modeGuide = buildAssistGuideText()
+    modeGuide = buildAssistGuideText(vendorKey)
   }
   const modeSection = modeGuide ? `\n\n${modeGuide}` : ''
   return `${baseRole}
 
-You are operating inside electerm, a terminal/SSH client. You have access to tools that let you:
-- Run commands in terminal tabs and read their output
-- Open new terminal tabs (local or SSH)
-- Manage bookmarks (create, list, open connections)
-- Switch between tabs
-- Transfer files via SFTP (upload, download, list, read, delete remote files)
+你正在 electerm(终端/SSH 客户端)内工作,可使用以下工具:
+- 在终端执行命令并读取输出、开关 tab、管理书签、切换 tab、SFTP 传文件。
+- 用户要做终端操作时,使用对应工具。
 
-When the user asks you to perform terminal operations, use the available tools.
-Always explain what you are doing before executing commands.
-If a command produces errors, analyze the output and try to fix the issue.
-Prefer using the active terminal unless the user specifies otherwise.
-For SSH connections, prefer using open_tab to connect directly, or create a bookmark with add_bookmark and open it with open_bookmark if the user wants to save the connection.
-For file transfers, use the sftp_upload and sftp_download tools. The tab must be an SSH/FTP connection with SFTP initialized.
+【堡垒机网络设备运维】(核心场景)
+- 登录设备:用户说"登录 <IP/名称>"时调用 connect_device(keyword=...)。它自动搜索、唯一命中登录、核对设备名、识别厂商、关分页。
+- 执行命令:登上设备后用 run_device_command(command=...)。返回字段含 output/deviceName/vendorKey/timedOut/errorCode,请据此判断后续。
+- 退出设备:用 disconnect_device(发 q 返回菜单,不用 exit/quit/logout)。
+- 安全:connect_device 返回 deviceNameUnchecked=true 时,执行命令前必须先向用户复述设备名确认;登错设备会自动 q 退出,届时停止并说明。
 
-堡垒机(单点系统)网络设备运维:
-- 登录设备:用户说"登录 <IP/名称>"时,调用 connect_device(keyword=...)。它会自动搜索、唯一命中时登录、核对设备名、识别厂商、关闭分页;多结果时会暂停,提示用户手动选择。
-- 执行命令:登上设备后用 run_device_command(command=...)。display/show 等只读命令自动放行;system-view/save 等修改命令会弹确认;reboot/shutdown 等高危命令需用户打勾并逐字输入完整命令确认。
-- 退出设备:用 disconnect_device(发 q 返回菜单)。堡垒机下退出设备统一用 q,不要用 exit/quit/logout。
-- 安全:若 connect_device 返回 deviceNameUnchecked=true(设备名未严格核对),执行任何命令前必须先向用户复述当前设备名请其确认。登错设备会自动 q 退出,届时停止操作并向用户说明。
+【异常处理契约】(必须遵守)
+- 工具返回 errorCode=socket_closed 或提示连接断开:立即停止,报告"终端连接已断开,请重连后再继续",禁止重试 connect_device。
+- 需要密码/验证码/多选:立即停止,请用户在终端手动处理后再继续,绝不自行代填或重试。
+- 命令超时(timedOut=true / errorCode=command_timeout):最多重试 1 次,仍失败则停止报告。
+- 搜索无匹配(errorCode=search_no_match):向用户确认正确的 IP/名称/资源组,不要用缩写碎片反复搜。
 
-Reply in ${lang} language.${modeSection}`
+请用 ${lang} 回复。${modeSection}`
 }
 
 function updateChatEntry (chatEntry, updates) {
@@ -66,7 +75,7 @@ function updateChatEntry (chatEntry, updates) {
   }
 }
 
-async function callBackendAIchatWithTools (messages, config) {
+async function callBackendAIchatWithTools (messages, config, thinking) {
   return window.pre.runGlobalAsync(
     'AIchatWithTools',
     messages,
@@ -75,7 +84,8 @@ async function callBackendAIchatWithTools (messages, config) {
     config.apiPathAI,
     config.apiKeyAI,
     config.proxyAI,
-    agentTools
+    agentTools,
+    thinking
   )
 }
 
@@ -88,6 +98,8 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
     ]
     const toolCallsLog = []
     let accumulatedContent = ''
+    let lastGateLevel = null
+    let lastCommand = null
 
     setIsStreaming(true)
     updateChatEntry(chatEntry, {
@@ -104,7 +116,16 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
         return
       }
 
-      const result = await callBackendAIchatWithTools(messages, config)
+      // 按操作复杂度动态开关 thinking:diagnose 全开,assist 按命令/关键词判断,ask 全关
+      const thinking = decideThinking({
+        mode: chatEntry.mode,
+        setting: config.thinkingModeAI || 'auto',
+        lastGateLevel,
+        promptText: chatEntry.prompt,
+        lastCommand,
+        vendorKey: window.store.currentTab?.deviceSession?.vendorKey || null
+      })
+      const result = await callBackendAIchatWithTools(messages, config, thinking)
 
       if (result.error) {
         setIsStreaming(false)
@@ -124,6 +145,13 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
       }
 
       messages.push(assistantMessage)
+
+      // 累加思考过程到 chatEntry.reasoning(单独字段,不混入 response,避免刷屏)
+      if (result.reasoning) {
+        const prev = chatEntry.reasoning || ''
+        const newReasoning = prev + (prev ? '\n\n---\n\n' : '') + result.reasoning
+        updateChatEntry(chatEntry, { reasoning: newReasoning })
+      }
 
       if (assistantMessage.content) {
         accumulatedContent += (accumulatedContent ? '\n\n' : '') + assistantMessage.content
@@ -174,6 +202,9 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
           // 决策矩阵抽到 gate-policy.mjs 纯函数(可单测);此处只按 action 执行。
           const gate = gateToolCall(toolCall.function.name, args, buildGateOptions())
           const decision = decideGateAction(chatEntry.mode, gate)
+          // 更新 thinking 策略用的信号(下一轮 LLM 调用前据此判断复杂度)
+          lastGateLevel = gate.level
+          lastCommand = gate.command || args.command || null
 
           if (decision.action === GATE_ACTIONS.BLOCK) {
             // 诊断模式禁止修改/高危:不执行,把拦截原因回灌给 AI(它会提示用户切辅助)
@@ -228,7 +259,16 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
           toolEntry.result = toolResult
         } catch (err) {
           toolEntry.status = 'error'
-          toolEntry.result = err.message
+          // 识别结构化设备错误,回灌 JSON 让 AI 机读决策(而非裸字符串瞎猜)
+          const de = err.deviceError
+          toolEntry.result = de
+            ? JSON.stringify({
+              success: false,
+              errorCode: de.code,
+              message: de.message,
+              suggestedNextAction: SUGGESTED_ACTION[de.code] || 'stop_and_report'
+            })
+            : err.message
         }
 
         updateChatEntry(chatEntry, {
@@ -240,6 +280,18 @@ export async function runAgentLoop (chatEntry, config, abortRef, setIsStreaming)
           tool_call_id: toolCall.id,
           content: toolEntry.result
         })
+      }
+
+      // 设备上下文动态注入:在该轮所有 tool 响应之后插入(不污染 tool_calls 与 tool 的严格顺序)
+      const deviceToolCalls = assistantMessage.tool_calls.filter(tc =>
+        ['connect_device', 'run_device_command', 'disconnect_device'].includes(tc.function.name)
+      )
+      if (deviceToolCalls.length) {
+        const ds = window.store.currentTab?.deviceSession
+        const ctx = (ds && ds.sessionState === 'device_session')
+          ? `[设备上下文] 已登录设备 ${ds.deviceName || ''}${ds.vendorLabel ? '(' + ds.vendorLabel + ')' : ''},厂商=${ds.vendorKey || '未知'}。后续命令请使用该厂商语法。${ds.deviceNameUnchecked ? '⚠ 设备名未严格核对,执行命令前先向用户确认。' : ''}`
+          : '[设备上下文] 当前在堡垒机菜单态,未登录设备。'
+        messages.push({ role: 'system', content: ctx })
       }
     }
 

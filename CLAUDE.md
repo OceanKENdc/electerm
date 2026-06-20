@@ -120,7 +120,7 @@ AI 基于 axios、OpenAI 兼容协议并支持流式（`src/app/lib/ai.js`）；
 |------|------|---------|
 | `fortress-session.mjs` | 堡垒机会话状态机 + 正则识别 | `FORTRESS_MENU_RE`、`SEARCH_RESULT_RE`、`DEVICE_PROMPT_RE`、`parseSearchResult`、`detectSessionState`、`detectPasswordPrompt`、`detectAndExtractDevicePrompt` |
 | `device-output-handler.mjs` | 输出清洗（ANSI / 分页符 / 提示符） | `cleanOutput` |
-| `vendor-profiles.mjs` | 厂商命令知识库（华为/思科/H3C/Juniper） | `getVendorProfile` |
+| `vendor-profiles.mjs` | 厂商命令知识库（华为/思科H3C锐捷/中兴/山石/烽火贝尔） | `getVendorProfile` |
 | `vendor-detector.mjs` | 从输出 / 连接识别厂商 | `detectVendor` |
 | `command-gate.mjs` | 命令风险分级拦截 | `classifyCommand` → 🟢`read_only` / 🟡`modify` / 🔴`high_risk`（reload/reboot/shutdown 等） |
 | `command-gate-adapter.mjs` | gate 与 agent 的适配层 | — |

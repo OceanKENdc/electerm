@@ -19,6 +19,22 @@ describe('vendor-detector', () => {
     assert.equal(r.source, 'resourceType')
   })
 
+  test('优先级2:资源类型 CE6800 命中华为(新增 CE 系列)', () => {
+    const r = detectVendor({ resourceType: 'CE6800' })
+    assert.equal(r.vendorKey, 'huawei')
+    assert.equal(r.source, 'resourceType')
+  })
+
+  test('优先级2:资源类型 S5731 命中华为(新增 S5731)', () => {
+    const r = detectVendor({ resourceType: 'S5731' })
+    assert.equal(r.vendorKey, 'huawei')
+  })
+
+  test('优先级2:资源类型 C9300 命中思科(新增)', () => {
+    const r = detectVendor({ resourceType: 'C9300' })
+    assert.equal(r.vendorKey, 'ciscoH3cRuijie')
+  })
+
   test('优先级2:资源类型 SG-6000-X6 命中山石(子串匹配)', () => {
     const r = detectVendor({ resourceType: 'SG-6000-X6' })
     assert.equal(r.vendorKey, 'hillstone')

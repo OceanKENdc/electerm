@@ -53,6 +53,7 @@ import SearchResultBar from './terminal-search-bar'
 import RemoteFloatControl from '../common/remote-float-control'
 import ReconnectOverlay from './reconnect-overlay.jsx'
 import TerminalErrorHandle from './terminal-error-handle.jsx'
+import { createEmptyDeviceSession } from '../../store/device-session.js'
 import {
   loadTerminal,
   loadFitAddon,
@@ -1593,6 +1594,11 @@ class Term extends Component {
     this.setStatus(
       statusMap.error
     )
+    // 【新增】连接断开必须重置设备上下文,否则 deviceSession.sessionState 仍谎报 'device_session',
+    // 导致 AI 在死连接上调 connect/run/disconnect 自相矛盾、陷入死循环。
+    if (this.props.tab.deviceSession && this.props.tab.deviceSession.sessionState !== 'fortress_menu') {
+      this.props.tab.deviceSession = createEmptyDeviceSession()
+    }
     if (this.userTypeExit) {
       return this.props.delTab(this.props.tab.id)
     }

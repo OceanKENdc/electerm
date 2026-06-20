@@ -19,8 +19,15 @@ import {
 import { detectVendor } from '../services/vendor-detector.mjs'
 import { cleanOutput } from '../services/device-output-handler.mjs'
 
+// 结构化设备错误:errorCode 给 AI 机读决策,message 给人读,context 附加终端状态。
+export function makeDeviceError (code, message, context = {}) {
+  return Object.assign(new Error(message), {
+    deviceError: { code, message, ...context }
+  })
+}
+
 // 退出/初始时的空态(菜单态)。
-function createEmptyDeviceSession () {
+export function createEmptyDeviceSession () {
   return {
     sessionState: 'fortress_menu',
     searchTarget: '',
@@ -83,7 +90,7 @@ export default Store => {
     ds.searchResult = searchResult
 
     if (searchResult.totalRows === 0) {
-      throw new Error('搜索 "' + keyword + '" 无匹配,请确认设备 IP/名称或当前资源组')
+      throw makeDeviceError('search_no_match', '搜索 "' + keyword + '" 无匹配,请确认设备 IP/名称或当前资源组', { keyword })
     }
 
     // 多结果歧义 → 暂停,让人手动选(AI 不自动 Enter)
@@ -91,6 +98,7 @@ export default Store => {
       return {
         success: false,
         needManualSelection: true,
+        errorCode: 'need_manual_selection',
         totalRows: searchResult.totalRows,
         sessionState: 'fortress_menu',
         message: `搜索到 ${searchResult.totalRows} 条结果,无法自动确定唯一目标。请在终端用方向键选择目标设备并按 Enter 登录;登录成功后直接让我执行命令(我会自动恢复设备上下文)。`
@@ -119,11 +127,9 @@ export default Store => {
     if (!promptInfo.found) {
       // 可能是验证码/二次密码拦截(Plan 4 处理),此处报错让 AI 提示用户介入
       const status = store.mcpGetTerminalStatus({ tabId })
-      throw new Error(
-        status.hasPasswordPrompt
-          ? '设备登录需要密码/验证码,请在终端手动输入完成登录(自动识别见后续版本)'
-          : '未检测到设备命令行提示符,登录可能未成功(等待超时)'
-      )
+      throw status.hasPasswordPrompt
+        ? makeDeviceError('need_password', '设备登录需要密码/验证码,请在终端手动输入完成登录', { hasPasswordPrompt: true })
+        : makeDeviceError('prompt_not_detected', '未检测到设备命令行提示符,登录可能未成功(等待超时)', { connectionAlive: status.connectionAlive })
     }
 
     // === 改密/二次密码/验证码态安全拦截(红线) ===
@@ -138,8 +144,9 @@ export default Store => {
         : pwPrompt.kind === 'verification'
           ? '输入验证码'
           : '输入二次密码'
-      throw new Error(
-        `安全中止:设备登录后要求${kindText}(终端处于非命令行交互态)。请人工在终端完成${kindText}后再重新 connect_device。AI 绝不自动代填密码(命令会被当密码提交,有改错密码/锁死设备风险)。`
+      throw makeDeviceError('need_password',
+        `安全中止:设备登录后要求${kindText}(终端处于非命令行交互态)。请人工在终端完成${kindText}后再重新 connect_device。AI 绝不自动代填密码(命令会被当密码提交,有改错密码/锁死设备风险)。`,
+        { passwordKind: pwPrompt.kind }
       )
     }
 
@@ -154,7 +161,10 @@ export default Store => {
         store.mcpSendTerminalCommand({ command: 'q', tabId, inputOnly: false })
         await store.mcpWaitForTerminalIdle({ tabId, timeout: 5000, minWait: 2000, lines: 20 })
         tab.deviceSession = createEmptyDeviceSession()
-        throw new Error(`安全中止:登录后设备提示符名为 "${promptInfo.promptName}",与目标 "${expectedName}" 不匹配,已自动退出(q)。请确认目标设备。`)
+        throw makeDeviceError('device_mismatch',
+          `安全中止:登录后设备提示符名为 "${promptInfo.promptName}",与目标 "${expectedName}" 不匹配,已自动退出(q)。请确认目标设备。`,
+          { promptName: promptInfo.promptName, expectedName }
+        )
       }
       ds.deviceNameUnchecked = false
     } else {
@@ -162,10 +172,12 @@ export default Store => {
       ds.deviceNameUnchecked = true
     }
 
-    // 厂商识别(优先 resourceType,其次提示符形态)
+    // 厂商识别(优先 resourceType,其次提示符形态+版本关键字)
+    // versionOutput 取登录 idle 输出末段(含登录 banner/版本信息),增强识别准确率
     applyVendor(ds, detectVendor({
       resourceType: ds.resourceType || args.resourceType,
-      prompt: promptInfo.rawPromptLine
+      prompt: promptInfo.rawPromptLine,
+      versionOutput: loginIdle.output.slice(-500)
     }))
 
     ds.sessionState = 'device_session'
@@ -214,11 +226,11 @@ export default Store => {
       // 改密态拦截:用户手动登录到改密态时,AI 恢复上下文同样会误判,先拦
       const pwPrompt = detectPasswordPrompt(status.output)
       if (pwPrompt.found) {
-        throw new Error('安全中止:当前终端处于改密/密码交互态,请人工处理后再操作(AI 不会自动代填密码)')
+        throw makeDeviceError('need_password', '安全中止:当前终端处于改密/密码交互态,请人工处理后再操作(AI 不会自动代填密码)', { passwordKind: pwPrompt.kind })
       }
       const state = detectSessionState(status.output)
       if (state !== 'device_session') {
-        throw new Error('当前不在设备命令行会话,请先 connect_device 登录设备')
+        throw makeDeviceError('prompt_not_detected', '当前不在设备命令行会话,请先 connect_device 登录设备', { currentState: state })
       }
       // 自动重建上下文(处理用户手动登录后 AI 恢复)
       const promptInfo = detectAndExtractDevicePrompt(status.output)
@@ -242,6 +254,7 @@ export default Store => {
       output: cleaned,
       lineCount: idle.lineCount,
       timedOut: idle.timedOut,
+      errorCode: idle.timedOut ? 'command_timeout' : null,
       deviceName: ds.deviceName,
       vendorKey: ds.vendorKey,
       sessionState: 'device_session'

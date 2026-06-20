@@ -32,7 +32,8 @@ export default function AIChatHistoryItem ({ item }) {
     proxyAI,
     languageAI,
     mode,
-    toolCalls
+    toolCalls,
+    reasoning
   } = item
 
   function toggleOutput () {
@@ -59,6 +60,9 @@ export default function AIChatHistoryItem ({ item }) {
       const index = window.store.aiChatHistory.findIndex(i => i.id === item.id)
       if (index !== -1) {
         window.store.aiChatHistory[index].response = streamResponse.content || ''
+        if (streamResponse.reasoning) {
+          window.store.aiChatHistory[index].reasoning = streamResponse.reasoning
+        }
         window.store.aiChatHistory = [...window.store.aiChatHistory]
       }
       setIsStreaming(streamResponse.hasMore)
@@ -82,7 +86,8 @@ export default function AIChatHistoryItem ({ item }) {
         apiPathAI,
         apiKeyAI,
         proxyAI,
-        true
+        true,
+        false // ask 模式默认不思考(快)
       )
 
       if (aiResponse && aiResponse.error) {
@@ -96,12 +101,18 @@ export default function AIChatHistoryItem ({ item }) {
         if (index !== -1) {
           window.store.aiChatHistory[index].sessionId = aiResponse.sessionId
           window.store.aiChatHistory[index].response = aiResponse.content || ''
+          if (aiResponse.reasoning) {
+            window.store.aiChatHistory[index].reasoning = aiResponse.reasoning
+          }
         }
         pollStreamContent(aiResponse.sessionId)
       } else if (aiResponse && aiResponse.response) {
         const index = window.store.aiChatHistory.findIndex(i => i.id === item.id)
         if (index !== -1) {
           window.store.aiChatHistory[index].response = aiResponse.response
+          if (aiResponse.reasoning) {
+            window.store.aiChatHistory[index].reasoning = aiResponse.reasoning
+          }
         }
       }
     } catch (error) {
@@ -119,7 +130,8 @@ export default function AIChatHistoryItem ({ item }) {
       apiPathAI,
       apiKeyAI,
       proxyAI,
-      languageAI
+      languageAI,
+      thinkingModeAI: 'auto'
     }
     await runAgentLoop(item, config, abortRef, setIsStreaming)
   }, [modelAI, roleAI, baseURLAI, apiPathAI, apiKeyAI, proxyAI, languageAI, item.id])
@@ -243,6 +255,12 @@ export default function AIChatHistoryItem ({ item }) {
         </Tooltip>
       </div>
       {renderToolCalls()}
+      {reasoning && (
+        <details className='mg1y reasoning-block'>
+          <summary className='pointer reasoning-toggle'>💭 思考过程</summary>
+          <AIOutput item={{ response: reasoning, baseURLAI, nameAI, modelAI }} />
+        </details>
+      )}
       {showOutput && <AIOutput item={item} />}
       {renderStopButton()}
     </div>
