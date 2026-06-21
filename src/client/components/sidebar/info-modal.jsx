@@ -20,6 +20,7 @@ import { useState } from 'react'
 
 import {
   packInfo,
+  displayName,
   infoTabs
 } from '../../common/constants'
 import { checkSkipSrc } from '../../common/check-skip-src'
@@ -152,7 +153,7 @@ export default auto(function InfoModal (props) {
   }
   const title = (
     <div className='custom-modal-close-confirm-title font16'>
-      <InfoCircleOutlined className='font20 mg1r' /> {e('about')} {name}
+      <InfoCircleOutlined className='font20 mg1r' /> {e('about')} {displayName}
     </div>
   )
   const attrs = {
@@ -218,12 +219,6 @@ export default auto(function InfoModal (props) {
             <WarningOutlined /> <b className='mg1r'>{e('privacyNotice')} ➾</b>
             <Link to={privacyNoticeLink} className='mg1l'>
               {privacyNoticeLink}
-            </Link>
-          </p>
-          <p className='mg1b'>
-            <HeartOutlined /> <b className='mg1r'>{e('sponsorElecterm')} ➾</b>
-            <Link to={sponsorLink} className='mg1l'>
-              {sponsorLink}
             </Link>
           </p>
           <p className='mg1b'>

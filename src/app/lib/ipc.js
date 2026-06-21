@@ -54,6 +54,7 @@ const {
   isPortable,
   sshKeysPath
 } = require('../common/app-props')
+const { displayName } = require('../common/runtime-constants')
 const {
   getScreenSize,
   maximize,
@@ -210,7 +211,7 @@ function initIpc () {
     stopStream,
     setTitle: (title) => {
       const win = globalState.get('win')
-      win && win.setTitle(packInfo.name + ' - ' + title)
+      win && win.setTitle(displayName + ' - ' + title)
     },
     setBackgroundColor: (color = '#33333300') => {
       const win = globalState.get('win')

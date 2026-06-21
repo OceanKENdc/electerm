@@ -153,7 +153,7 @@ class TerminalSshBase extends TerminalBase {
       ? rawKeywords
       : typeof rawKeywords === 'string'
         ? rawKeywords.split(/[,\n]/).map(s => s.trim()).filter(Boolean)
-        : []
+        : defaultKeywords // Use built-in keywords if config invalid
     const finalKeywords = twofaKeywords.length
       ? twofaKeywords.map(s => s.toLowerCase())
       : defaultKeywords
@@ -931,6 +931,7 @@ class TerminalSshBase extends TerminalBase {
     this.onEndConn()
     // Clean up any remaining connection
     if (this.conn) {
+      this.conn.removeAllListeners() // Remove all event listeners
       this.conn.end()
       this.conn = null
     }

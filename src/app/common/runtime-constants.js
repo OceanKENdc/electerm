@@ -18,16 +18,16 @@ const iconPath = resolve(
   __dirname,
   (
     isDev
-      ? '../../../node_modules/@electerm/electerm-resource/res/imgs/electerm-round-128x128.png'
-      : '../assets/images/electerm-round-128x128.png'
+      ? '../../../src/client/assets/images/teleterm-round-128x128.png'
+      : '../assets/images/teleterm-round-128x128.png'
   )
 )
 const trayIconPath = resolve(
   __dirname,
   (
     isDev
-      ? '../../../node_modules/@electerm/electerm-resource/tray-icons/electerm-tray.png'
-      : '../assets/images/electerm-tray.png'
+      ? '../../../src/client/assets/images/teleterm-tray.png'
+      : '../assets/images/teleterm-tray.png'
   )
 )
 const extIconPath = isDev
@@ -35,6 +35,8 @@ const extIconPath = isDev
   : 'icons/'
 
 const defaultUserName = require('./default-user-name')
+
+const displayName = 'Teleterm'
 
 module.exports = {
   isTest: !!NODE_TEST,
@@ -52,5 +54,6 @@ module.exports = {
   defaultLang: 'en_us',
   tempDir: require('os').tmpdir(),
   homeOrTmp: os.homedir() || os.tmpdir(),
-  packInfo: require(isDev ? '../../../package.json' : '../package.json')
+  packInfo: require(isDev ? '../../../package.json' : '../package.json'),
+  displayName
 }

@@ -1,9 +1,10 @@
 {
-  "appId": "org.electerm.electerm",
+  "productName": "Teleterm",
+  "appId": "com.teleterm.app",
   "directories": {
     "app": "work/app",
     "output": "dist",
-    "buildResources": "node_modules/@electerm/electerm-resource/build-res"
+    "buildResources": "build/icons"
   },
   "electronLanguages": [
     "en-US"
@@ -16,7 +17,7 @@
       "appx",
       "nsis"
     ],
-    "icon": "node_modules/@electerm/electerm-resource/build/icons-win.ico",
+    "icon": "build/icons/icon.ico",
     "publish": {
       "provider": "github",
       "channel": "${env.WORKFLOW_NAME}"
@@ -60,17 +61,17 @@
       ]
     },
     {
-      "name": "Electerm Protocol",
+      "name": "Teleterm Protocol",
       "schemes": [
         "electerm"
       ]
     }
   ],
   "appx": {
-    "applicationId": "electerm",
-    "identityName": "64159ZHAOXudong.electerm",
-    "publisher": "CN=9F481654-170A-434C-8259-984D2EB1FD7F",
-    "publisherDisplayName": "ZHAO Xudong"
+    "applicationId": "Teleterm",
+    "identityName": "雅安网络支撑组.Teleterm",
+    "publisher": "CN=雅安网络支撑组",
+    "publisherDisplayName": "雅安网络支撑组"
   },
   "nsis": {
     "oneClick": false,
@@ -80,7 +81,7 @@
   "mac": {
     "category": "public.app-category.developer-tools",
     "target": "dmg",
-    "icon": "node_modules/@electerm/electerm-resource/build/icons.icns",
+    "icon": "build/icons/icon.ico",
     "publish": {
       "provider": "github",
       "channel": "${env.WORKFLOW_NAME}"
@@ -107,7 +108,7 @@
   },
   "linux": {
     "category": "Development;System;TerminalEmulator",
-    "icon": "node_modules/@electerm/electerm-resource/res/imgs",
+    "icon": "build/icons",
     "target": [
       "rpm",
       "deb",

@@ -279,6 +279,17 @@ if (type === 'rdp') {
       trzszManager.destroySession(pid)
       // Clean up xmodem session
       xmodemManager.destroySession(pid)
+      // Remove all event listeners to prevent memory leaks
+      term.removeAllListeners('data')
+      term.removeAllListeners('close')
+      term.removeAllListeners('exit')
+      ws.removeAllListeners('message')
+      ws.removeAllListeners('close')
+      ws.removeAllListeners('error')
+      // For serial terminals, remove raw data listener
+      if (term.port) {
+        term.port.removeAllListeners('data')
+      }
       term.kill()
       log.debug('Closed terminal ' + pid)
       // Clean things up

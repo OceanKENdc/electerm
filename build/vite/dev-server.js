@@ -15,7 +15,7 @@ const h = `http://${host}:${devPort}`
 const base = {
   version: pack.version,
   isDev: !isProd,
-  siteName: pack.name
+  siteName: 'Teleterm'
 }
 
 function handleIndex (req, res) {

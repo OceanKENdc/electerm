@@ -124,17 +124,7 @@ export default class Upgrade extends PureComponent {
   doUpgrade = debounce(async () => {
     const { installSrc } = this.props
     if (!isMac && !isWin && installSrc === 'npm') {
-      return window.store.addTab(
-        {
-          ...newTerm(undefined, true),
-          runScripts: [
-            {
-              script: 'npm install -g electerm',
-              delay: 500
-            }
-          ]
-        }
-      )
+      return
     }
     this.changeProps({
       upgrading: true

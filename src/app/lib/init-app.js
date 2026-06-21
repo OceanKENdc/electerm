@@ -8,7 +8,8 @@ const {
 } = require('electron')
 const globalState = require('./glob-state')
 const {
-  packInfo
+  packInfo,
+  displayName
 } = require('../common/runtime-constants')
 const buildMenu = require('./menu')
 
@@ -38,7 +39,7 @@ function initApp (langMap, config) {
     globalState.set('timer', setTimeout(() => globalState.get('win').minimize(), 500))
     if (Notification.isSupported()) {
       const notice = new Notification({
-        title: `${packInfo.name} ${e('isRunning')}, ${e('press')} ${config.hotkey} ${e('toShow')}`
+        title: `${displayName} ${e('isRunning')}, ${e('press')} ${config.hotkey} ${e('toShow')}`
       })
       notice.show()
     }

@@ -51,8 +51,17 @@ export function parseSearchResultRow (raw, keyword) {
   }
   // 按两个以上连续空格切列
   const cols = hit.split(/\s{2,}/).map(c => c.trim()).filter(Boolean)
-  // 至少 4 列(IP/原始IP/资源名/资源类型)才可靠取列;不足 → 降级
+  // 严格验证列数必须大于等于4，否则返回null
   if (cols.length < 4) {
+    return null
+  }
+  // 严格验证IP列格式(至少包含数字和点)
+  const ipPattern = /^\d+\.\d+\.\d+\.\d+$/
+  if (!ipPattern.test(cols[0])) {
+    return null
+  }
+  // 严格验证原始IP列格式(同上)
+  if (!ipPattern.test(cols[1])) {
     return null
   }
   return {
