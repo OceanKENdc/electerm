@@ -474,7 +474,7 @@ export const agentTools = [
         properties: {
           keyword: {
             type: 'string',
-            description: '搜索关键词,通常是设备 IP(如 "133.58.62.2")或设备名/资源组关键字。'
+            description: '搜索关键词,通常是设备 IP(如 "133.58.62.2")或设备名/资源组关键字。若用户消息或上文已提到设备名/IP,优先直接用该值,不要反问用户。'
           },
           deviceName: {
             type: 'string',

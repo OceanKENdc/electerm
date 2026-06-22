@@ -53,6 +53,7 @@ function buildAgentSystemPrompt (config, mode = 'assist') {
 - 用户要做终端操作时,使用对应工具。
 
 【堡垒机网络设备运维】(核心场景)
+- 目标驱动:当用户给出运维目标(打开/关闭端口、配置接口、查告警、巡检等),且消息或上文已包含设备名/IP/子接口/操作步骤时,必须先从上下文提取设备标识,主动调用 connect_device 登录,不要等用户再次明确说"登录"。调用前先用一句话说明"我将登录设备 X"。
 - 登录设备:用户说"登录 <IP/名称>"时调用 connect_device(keyword=...)。它自动搜索、唯一命中登录、核对设备名、识别厂商、关分页。
 - 执行命令:登上设备后用 run_device_command(command=...)。返回字段含 output/deviceName/vendorKey/timedOut/errorCode,请据此判断后续。
 - 退出设备:用 disconnect_device(发 q 返回菜单,不用 exit/quit/logout)。
@@ -63,6 +64,11 @@ function buildAgentSystemPrompt (config, mode = 'assist') {
 - 需要密码/验证码/多选:立即停止,请用户在终端手动处理后再继续,绝不自行代填或重试。
 - 命令超时(timedOut=true / errorCode=command_timeout):最多重试 1 次,仍失败则停止报告。
 - 搜索无匹配(errorCode=search_no_match):向用户确认正确的 IP/名称/资源组,不要用缩写碎片反复搜。
+- 工具返回 JSON 中的 suggestedNextAction 字段是系统建议的下一步动作,优先遵循。
+- prompt_not_detected:系统已自动发 q 重置回菜单态,可用相同的完整设备名/IP 重试 1 次(不要改关键词、不要用缩写碎片)。
+
+【停止与报告要求】
+- 决定停止并向用户报告时,用 2-3 句话总结:已尝试的动作、失败原因、给用户的明确建议。不要只转述原始错误码。
 
 请用 ${lang} 回复。${modeSection}`
 }

@@ -122,14 +122,19 @@ export default Store => {
 
     // Enter 登录(空命令 + 回车)
     store.mcpSendTerminalCommand({ command: '', tabId, inputOnly: false })
-    const loginIdle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 25000, minWait: 3000, lines: 100 })
+    const loginIdle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 25000, minWait: 3000, lines: 300 })
     const promptInfo = detectAndExtractDevicePrompt(loginIdle.output)
     if (!promptInfo.found) {
-      // 可能是验证码/二次密码拦截(Plan 4 处理),此处报错让 AI 提示用户介入
       const status = store.mcpGetTerminalStatus({ tabId })
-      throw status.hasPasswordPrompt
-        ? makeDeviceError('need_password', '设备登录需要密码/验证码,请在终端手动输入完成登录', { hasPasswordPrompt: true })
-        : makeDeviceError('prompt_not_detected', '未检测到设备命令行提示符,登录可能未成功(等待超时)', { connectionAlive: status.connectionAlive })
+      if (status.hasPasswordPrompt) {
+        throw makeDeviceError('need_password', '设备登录需要密码/验证码,请在终端手动输入完成登录', { hasPasswordPrompt: true })
+      } else {
+        // 清理现场：发 q 重置到堡垒机菜单态
+        store.mcpSendTerminalCommand({ command: 'q', tabId, inputOnly: false })
+        await store.mcpWaitForTerminalIdle({ tabId, timeout: 5000, minWait: 2000, lines: 20 })
+        tab.deviceSession = createEmptyDeviceSession()
+        throw makeDeviceError('prompt_not_detected', '未检测到设备命令行提示符,登录可能未成功(等待超时)。已发送 q 重置到堡垒机菜单态,可用相同设备名/IP 重试 1 次。', { connectionAlive: status.connectionAlive })
+      }
     }
 
     // === 改密/二次密码/验证码态安全拦截(红线) ===
