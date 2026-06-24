@@ -20,6 +20,7 @@ const {
 } = require('./terminal-api')
 const globalState = require('./global-state')
 const wsDec = require('./ws-dec')
+const { isAllowedOrigin } = require('./origin-check')
 
 const { tokenElecterm } = process.env
 
@@ -27,6 +28,14 @@ function verify (req) {
   const { token: to } = req.query
   if (to !== tokenElecterm) {
     throw new Error('not valid request')
+  }
+  // Defense-in-depth CSRF check on the Origin header. Substring matching
+  // (origin.includes('127.0.0.1')) is bypassable via e.g. 127.0.0.1.evil.com,
+  // so we compare the parsed hostname exactly. file:// and missing/'null'
+  // (Electron packaged renderer) are allowed — the token gate still applies.
+  const origin = req.headers.origin
+  if (origin && !isAllowedOrigin(origin)) {
+    throw new Error('invalid origin')
   }
   if (process.env.requireAuth === 'yes' && !globalState.authed) {
     throw new Error('auth required')
