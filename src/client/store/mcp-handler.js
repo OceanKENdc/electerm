@@ -803,6 +803,11 @@ export default Store => {
     const pidFile = `/tmp/electerm-${taskId}.pid`
     const exitFile = `/tmp/electerm-${taskId}.exit`
 
+    // Validate that taskId contains no path traversal or shell metacharacters
+    if (/[;&|`$(){}\\n\\r'"<>]/.test(taskId) || taskId.includes('..')) {
+      throw new Error('Invalid task identifier')
+    }
+
     // Encode command as base64 to avoid all quote-escaping issues.
     // The subshell runs the user's command, captures its exit code, then cleans up the PID file.
     const b64 = btoa(args.command)

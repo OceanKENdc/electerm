@@ -13,6 +13,7 @@ const dec = (str) => {
  */
 export function decObj (obj) {
   if (obj.passwordEncrypted && obj.password) {
+    console.warn('[deprecation] pass-enc legacy encoding detected. Please migrate to safe-storage (v2:safe:). See pass-enc.js.')
     obj.password = dec(obj.password)
     delete obj.passwordEncrypted
   }

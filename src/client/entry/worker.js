@@ -12,7 +12,7 @@ function createWs (
 ) {
   // init gloabl ws
   const { host, port, tokenElecterm } = config
-  const wsUrl = `ws://${host}:${port}/${type}/${id}?&sftpId=${sftpId}&token=${tokenElecterm}`
+  const wsUrl = `ws://${host}:${port}/${type}/${id}?sftpId=${sftpId}&token=${tokenElecterm}`
   const ws = new WebSocket(wsUrl)
   ws.s = msg => {
     try {

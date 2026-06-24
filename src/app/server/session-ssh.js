@@ -212,6 +212,10 @@ class TerminalSshBase extends TerminalBase {
   }
 
   catPrivateKeyInJumpServer (conn, filePath) {
+    // Validate path is under ~/.ssh/ and contains no traversal
+    if (!filePath || filePath.includes('..') || (!filePath.startsWith('~/.ssh/') && !filePath.startsWith('/.ssh/'))) {
+      throw new Error(`Invalid private key path: ${filePath}`)
+    }
     return this.runCmd(`cat ${filePath}`, conn)
   }
 
@@ -281,11 +285,11 @@ class TerminalSshBase extends TerminalBase {
     log.error('error when do jump connect', this.nextHost, this.nextPort)
     if (err.message.includes('passphrase')) {
       const options = {
-        name: `passphase for ${this.jumpHostFrom}/${this.jumpPrivateKeyPathFrom}`,
+        name: `passphrase for ${this.jumpHostFrom}/${this.jumpPrivateKeyPathFrom}`,
         instructions: [''],
         prompts: [{
           echo: false,
-          prompt: 'passphase'
+          prompt: 'passphrase'
         }]
       }
       return this.handleKeyboardEventForRetryJump(options)
@@ -755,6 +759,11 @@ class TerminalSshBase extends TerminalBase {
   }
 
   async sshConnect () {
+    this._retryCount = (this._retryCount || 0) + 1
+    if (this._retryCount > 5) {
+      this._retryCount = 0
+      throw new Error('SSH authentication failed after 5 retries')
+    }
     const { initOptions } = this
     const { Client } = require('@electerm/ssh2')
     this.conn = new Client()
@@ -789,6 +798,7 @@ class TerminalSshBase extends TerminalBase {
       skipX11
     ).catch(err => err)
     if (!(result instanceof Error)) {
+      this._retryCount = 0
       return this.onInitSshReady()
     }
     const err = result
@@ -804,11 +814,11 @@ class TerminalSshBase extends TerminalBase {
       return this.sshConnect()
     } else if (err.message.includes('passphrase')) {
       const options = {
-        name: `passphase for ${this.privateKeyPath || 'privateKey'}`,
+        name: `passphrase for ${this.privateKeyPath || 'privateKey'}`,
         instructions: [''],
         prompts: [{
           echo: false,
-          prompt: 'passphase'
+          prompt: 'passphrase'
         }]
       }
       return this.onKeyboardEvent(options)

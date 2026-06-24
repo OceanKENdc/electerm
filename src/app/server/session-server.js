@@ -382,7 +382,7 @@ if (type === 'rdp') {
                 id: uid,
                 error: {
                   message: err.message,
-                  stack: err.stack
+                  stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
                 }
               })
             })
@@ -492,7 +492,7 @@ process.on('message', async (message) => {
           id,
           error: {
             message: err.message,
-            stack: err.stack
+            stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
           }
         }
       })
