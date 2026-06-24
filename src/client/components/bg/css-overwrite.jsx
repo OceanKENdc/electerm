@@ -104,9 +104,7 @@ async function createStyleForTab (tab, props) {
 async function createGlobalStyle (props) {
   const st = await createBackgroundStyle(props.terminalBackgroundImagePath)
   if (!st) {
-    return '#container .session-batch-active .xterm-screen::before {' +
-    'background-image: url("./images/teleterm-watermark.png");' +
-    '}'
+    return '#container .session-batch-active .xterm-screen::before {}'
   }
 
   const styles = []

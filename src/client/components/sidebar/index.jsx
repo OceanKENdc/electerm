@@ -7,7 +7,8 @@ import {
   SettingOutlined,
   UpCircleOutlined,
   AppstoreOutlined,
-  ThunderboltOutlined
+  ThunderboltOutlined,
+  RobotOutlined
 } from '@ant-design/icons'
 import { Tooltip, Popover } from 'antd'
 import SideBarPanel from './sidebar-panel'
@@ -42,7 +43,9 @@ export default function Sidebar (props) {
     showModal,
     showInfoModal,
     sidebarPanelTab,
-    openWidgetsModal
+    openWidgetsModal,
+    rightPanelVisible,
+    rightPanelTab
   } = props
 
   const { store } = window
@@ -192,6 +195,15 @@ export default function Sidebar (props) {
           active={widgetsActive}
         >
           <AppstoreOutlined className='iblock font20 control-icon' onClick={openWidgetsModal} />
+        </SideIcon>
+        <SideIcon
+          title='AI'
+          active={rightPanelVisible && rightPanelTab === 'ai'}
+        >
+          <RobotOutlined
+            className='iblock font20 control-icon'
+            onClick={() => store.toggleAIPanel()}
+          />
         </SideIcon>
 
         <SideIcon

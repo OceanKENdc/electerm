@@ -9,6 +9,8 @@ import { refs, refsTabs } from '../components/common/ref'
 import { runCmd } from '../components/terminal/terminal-apis'
 import deepCopy from 'json-deep-copy'
 import { makeDeviceError } from './device-session.js'
+import { detectPasswordPrompt } from '../services/fortress-session.mjs'
+import { hasMorePrompt } from '../services/device-output-handler.mjs'
 import {
   getLocalFileInfo,
   getRemoteFileInfo
@@ -623,6 +625,8 @@ export default Store => {
     const pollInterval = 500
     const minWait = args.minWait !== undefined ? args.minWait : 1000
     const lineCountToFetch = args.lines || 50
+    // handlePager: true → 轮询时若末尾是 --More-- 分页符,自动发空格续读(不进命令历史)
+    const handlePager = args.handlePager === true
 
     if (!tabId) {
       throw new Error('No active terminal')
@@ -660,6 +664,17 @@ export default Store => {
       const onData = tabRef?.state.terminalOnData
       if (!onData) {
         const { output, lineCount } = collectOutput()
+        // L5: 分页感知——idle 返回前若末尾是 --More--,自动发空格续读并继续轮询。
+        // #3: 发空格前先过密码/改密态互斥——banner 残留 ---- More ---- 样式行 + 设备进入
+        // 密码态时,空格会被当密码字符提交(改错密码/锁死设备风险),直接返回交上层拦截。
+        if (handlePager && hasMorePrompt(output)) {
+          if (detectPasswordPrompt(output).found) {
+            return { tabId, elapsed: Date.now() - start, timedOut: false, output, lineCount }
+          }
+          store.mcpSendTerminalCommand({ command: ' ', tabId, inputOnly: true })
+          await new Promise(resolve => setTimeout(resolve, pollInterval))
+          continue
+        }
         return {
           tabId,
           elapsed: Date.now() - start,

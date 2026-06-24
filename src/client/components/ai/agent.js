@@ -62,7 +62,8 @@ function buildAgentSystemPrompt (config, mode = 'assist') {
 【异常处理契约】(必须遵守)
 - 工具返回 errorCode=socket_closed 或提示连接断开:立即停止,报告"终端连接已断开,请重连后再继续",禁止重试 connect_device。
 - 需要密码/验证码/多选:立即停止,请用户在终端手动处理后再继续,绝不自行代填或重试。
-- 命令超时(timedOut=true / errorCode=command_timeout):最多重试 1 次,仍失败则停止报告。
+- 命令超时(errorCode=command_timeout / timedOut=true):最多重试 1 次,仍失败则停止报告。
+    若返回 outputComplete=true,说明输出可能已翻完,可直接采用现有输出不必重试。
 - 搜索无匹配(errorCode=search_no_match):向用户确认正确的 IP/名称/资源组,不要用缩写碎片反复搜。
 - 工具返回 JSON 中的 suggestedNextAction 字段是系统建议的下一步动作,优先遵循。
 - prompt_not_detected:系统已自动发 q 重置回菜单态,可用相同的完整设备名/IP 重试 1 次(不要改关键词、不要用缩写碎片)。

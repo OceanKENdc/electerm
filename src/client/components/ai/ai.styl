@@ -3,15 +3,31 @@
   display flex
   flex-direction column
 
+// ====== 顶部工具栏 ======
+.ai-chat-header
+  padding 8px 8px
+  border-bottom 1px solid var(--main-darker)
+  flex-shrink 0
+
+.ai-chat-title
+  font-size 14px
+  font-weight 500
+
+// ====== 消息流 ======
 .ai-chat-history
   flex-grow 1
   min-height 0
   &::-webkit-scrollbar
     width 0
+
 .ai-history-wrap
   width 100%
   overflow-y auto
   overflow-x hidden
+  padding 12px 8px
+  display flex
+  flex-direction column
+  gap 16px
 
 .chat-history-item
   position relative
@@ -20,48 +36,130 @@
     bottom 8px
     right 8px
     z-index 10
-  .code-block
-    border 1px dashed var(--main-darker)
-    padding 5px
-    border-radius 3px
-    pre
-      margin-bottom 0
-    // .code-block-actions
-    //   display block
-    // &:hover
-    //   .code-block-actions
-    //     display block
 
-.ai-stream-output
-  max-height 400px
-  overflow-y auto
+// ====== 用户消息气泡(靠右) ======
+.msg-user
+  display flex
+  flex-direction column
+  align-items flex-end
 
+.msg-bubble
+  background var(--primary)
+  color #fff
+  border-radius 12px 12px 2px 12px
+  padding 8px 14px
+  max-width 85%
+  word-break break-word
+  line-height 1.5
+  font-size 14px
+
+.msg-meta
+  display flex
+  align-items center
+  margin-top 4px
+  font-size 11px
+  color var(--text-dark)
+  opacity 0.7
+
+.msg-time
+  margin-right 4px
+
+// ====== AI 消息卡片(靠左) ======
+.msg-ai
+  display flex
+  gap 8px
+  align-items flex-start
+
+.msg-ai-icon
+  flex-shrink 0
+  width 28px
+  height 28px
+  border-radius 50%
+  background var(--main-darker)
+  display flex
+  align-items center
+  justify-content center
+  font-size 14px
+  color var(--primary)
+  margin-top 2px
+
+.msg-ai-content
+  flex 1
+  min-width 0
+  font-size 14px
+  line-height 1.6
+  overflow-x hidden
+
+  p
+    margin-bottom 8px
+  ul, ol
+    padding-left 20px
+  blockquote
+    border-left 3px solid var(--main-darker)
+    padding-left 12px
+    color var(--text-dark)
+    margin 8px 0
+  table
+    border-collapse collapse
+    width 100%
+    margin 8px 0
+    th, td
+      border 1px solid var(--main-darker)
+      padding 4px 8px
+      font-size 13px
+    th
+      background var(--main-dark)
+
+// ====== 代码块(卡片化 + 语法高亮) ======
+.code-block
+  margin 8px 0
+  border-radius 6px
+  overflow hidden
+  border 1px solid var(--main-darker)
+
+.code-block-header
+  display flex
+  justify-content space-between
+  align-items center
+  padding 4px 10px
+  background var(--main-dark)
+  border-bottom 1px solid var(--main-darker)
+
+.code-block-lang
+  font-size 12px
+  color var(--text-dark)
+  font-family monospace
+
+.code-block-actions
+  display flex
+  align-items center
+  gap 8px
+  opacity 0.6
+  transition opacity .15s
+  &:hover
+    opacity 1
+
+.code-action-icon
+  font-size 13px
+  color var(--text)
+  &:hover
+    color var(--primary)
+
+// ====== 输入区 ======
 .ai-chat-input
-  position relative
-  margin-top 10px
+  padding 8px
+  border-top 1px solid var(--main-darker)
+  flex-shrink 0
 
   .ant-input
-    padding-bottom 40px
+    border-radius 6px
 
-  .ai-chat-terminals
-    position absolute
-    bottom 5px
-    left 5px
-    right 5px
-    background transparent
-    z-index 1
-    font-size 16px
+  .ai-chat-toolbar
+    margin-top 8px
 
-.code-block
-  width 100%
-  pre
-    white-space pre-wrap
-    word-wrap break-word
-    overflow-x auto
-    max-width 100%
-  code
-    white-space pre-wrap
-    word-break break-all
+// ====== 废弃保留(兼容旧样式引用) ======
+.ai-stream-output
+  // max-height 已删除,由 ai-history-wrap 统一滚动
 
 .send-to-ai-icon.disabled
   opacity 0.4
@@ -69,13 +167,6 @@
 
 .clear-ai-icon
   position relative
-  &::after
-    content '×'
-    position absolute
-    font-size 12px
-    top 8px
-    right -4px
-    font-weight bold
 
 .ai-stop-icon-square
   width 20px
@@ -92,6 +183,7 @@
   .ai-stop-icon-square
     margin-left auto
 
+// ====== Agent 工具卡 ======
 .agent-tool-calls
   margin 8px 0
 
@@ -99,7 +191,7 @@
   border 1px solid var(--main-darker)
   border-radius 4px
   margin-bottom 6px
-  font-size 13px
+  font-size 14px
 
 .agent-tool-header
   display flex
@@ -136,14 +228,14 @@
 .agent-tool-label
   font-weight 500
   margin-bottom 4px
-  font-size 12px
+  font-size 13px
   color var(--text-color-2)
 
 .agent-tool-pre
   background var(--main-dark)
   padding 6px 8px
   border-radius 3px
-  font-size 12px
+  font-size 13px
   max-height 200px
   overflow-y auto
   white-space pre-wrap
@@ -165,7 +257,7 @@
   to
     transform rotate(360deg)
 
-// inline 命令确认态的工具卡样式(迁移自 command-confirm-dialog)
+// ====== inline 命令确认态 ======
 .agent-tool-status-awaiting
   color #faad14
 
@@ -178,7 +270,6 @@
 .agent-tool-rejected
   border-color #faad14
 
-// inline 命令确认 UI(从 command-confirm-dialog.styl 迁移,外层 class 改名)
 .cmd-confirm-inline
   margin-top 6px
   .cmd-preview
@@ -248,7 +339,7 @@
           opacity 0.5
           cursor not-allowed
 
-// qwen3 thinking 思考过程折叠展示
+// ====== 思考过程 ======
 .reasoning-block
   border-left 3px solid #faad14
   padding 8px 12px

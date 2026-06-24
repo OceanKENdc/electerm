@@ -124,6 +124,7 @@
     "node-forge": "1.4.0",
     "node-pty": "1.1.0-beta34",
     "os-locale-s": "1.0.8",
+    "react-syntax-highlighter": "^16.1.1",
     "serialport": "13.0.0",
     "socks": "2.8.9",
     "socks-proxy-agent": "8.0.1",

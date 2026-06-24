@@ -75,16 +75,6 @@ export default auto(function FooterEntry (props) {
     )
   }
 
-  function renderAIIcon () {
-    return (
-      <div className='terminal-footer-unit terminal-footer-ai'>
-        <AIIcon
-          onClick={window.store.handleOpenAIPanel}
-        />
-      </div>
-    )
-  }
-
   function renderEncodingInfo () {
     const selectProps = {
       style: {
@@ -166,7 +156,6 @@ export default auto(function FooterEntry (props) {
   return (
     <div {...sideProps}>
       <div className='terminal-footer-flex'>
-        {renderAIIcon()}
         {renderCmdHistory()}
         {renderQuickCommands()}
         {renderBatchInputs()}

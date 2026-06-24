@@ -75,7 +75,7 @@ export default memo(function RightSidePanel (
     >
       <DragHandle {...dragProps} />
       <Flex
-        className='right-panel-title pd2'
+        className='right-panel-title'
         justify='space-between'
         align='center'
       >

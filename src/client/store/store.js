@@ -236,6 +236,11 @@ class Store {
     return {
       token: {
         borderRadius: 3,
+        fontSize: 14,
+        fontSizeLG: 16,
+        fontSizeHeading4: 16,
+        paddingLG: 12,
+        marginLG: 12,
         colorPrimary: themeConf.primary,
         colorBgBase: themeConf.main,
         colorError: themeConf.error,

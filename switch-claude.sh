@@ -423,7 +423,7 @@ case "$PROVIDER" in
         echo "Switching to 私有部署 / $PRIMARY / opusplan (Anthropic 协议, New API)..."
         if $LOCAL; then echo "  [项目级模式 → $LOCAL_DIR]"; fi
         NEWAPI_BASE="${NEWAPI_BASE_URL:-http://125.122.33.48:3000}"
-        NEWAPI_KEY="${NEWAPI_AUTH_TOKEN:-sk-J8PMXN7u8hsSUrJ6AzkzO8sJKOlwlf6m5onBeDvcvMYU0ZSt}"
+        NEWAPI_KEY="${NEWAPI_AUTH_TOKEN:-sk-6XenbmOuvayNRrGxVs1tK3iAgqPeDUW9YxyFmtutCTDjoSIa}"
         MODEL_ENV='
             "ANTHROPIC_BASE_URL": "'$NEWAPI_BASE'",
             "ANTHROPIC_AUTH_TOKEN": "'$NEWAPI_KEY'",
@@ -475,7 +475,7 @@ case "$PROVIDER" in
         echo "  Opus: $OPUS_MODEL | Sonnet: $SONNET_MODEL | Haiku: $HAIKU_MODEL | Sub: $SUB_MODEL"
         if $LOCAL; then echo "  [项目级模式 → $LOCAL_DIR]"; fi
         NEWAPI_BASE="${NEWAPI_BASE_URL:-http://125.122.33.48:3000}"
-        NEWAPI_KEY="${NEWAPI_AUTH_TOKEN:-sk-J8PMXN7u8hsSUrJ6AzkzO8sJKOlwlf6m5onBeDvcvMYU0ZSt}"
+        NEWAPI_KEY="${NEWAPI_AUTH_TOKEN:-sk-6XenbmOuvayNRrGxVs1tK3iAgqPeDUW9YxyFmtutCTDjoSIa}"
         MODEL_ENV='
             "ANTHROPIC_BASE_URL": "'$NEWAPI_BASE'",
             "ANTHROPIC_AUTH_TOKEN": "'$NEWAPI_KEY'",
@@ -522,7 +522,7 @@ case "$PROVIDER" in
         echo "  Opus: $OPUS_MODEL | Sonnet: $SONNET_MODEL | Haiku: $HAIKU_MODEL | Sub: $SUB_MODEL"
         if $LOCAL; then echo "  [项目级模式 → $LOCAL_DIR]"; fi
         NEWAPI_BASE="${NEWAPI_BASE_URL:-http://125.122.33.48:3000}"
-        NEWAPI_KEY="${NEWAPI_AUTH_TOKEN:-sk-J8PMXN7u8hsSUrJ6AzkzO8sJKOlwlf6m5onBeDvcvMYU0ZSt}"
+        NEWAPI_KEY="${NEWAPI_AUTH_TOKEN:-sk-6XenbmOuvayNRrGxVs1tK3iAgqPeDUW9YxyFmtutCTDjoSIa}"
         MODEL_ENV='
             "ANTHROPIC_BASE_URL": "'$NEWAPI_BASE'",
             "ANTHROPIC_AUTH_TOKEN": "'$NEWAPI_KEY'",

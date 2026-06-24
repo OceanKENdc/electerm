@@ -230,6 +230,17 @@ export default Store => {
     store.rightPanelTab = 'ai'
   }
 
+  Store.prototype.toggleAIPanel = function () {
+    const { store } = window
+    if (store.rightPanelVisible && store.rightPanelTab === 'ai') {
+      store.rightPanelVisible = false
+    } else {
+      store.rightPanelVisible = true
+      store.rightPanelPinned = true
+      store.rightPanelTab = 'ai'
+    }
+  }
+
   Store.prototype.explainWithAi = function (txt) {
     const { store } = window
     store.handleOpenAIPanel()

@@ -14,11 +14,17 @@
     left 0
     right auto
     display block
+    opacity 0
+    transition opacity .15s
+    &:hover
+      opacity 1
 .right-panel-title
   border-bottom 1px solid var(--main-darker)
+  padding 6px 8px
+  min-height 0
 .right-side-panel-controls
   color var(--text)
-  font-size 16px
+  font-size 14px
   &:hover
     color var(--success)
     cursor pointer
@@ -26,11 +32,11 @@
     &.pinned
       color var(--success)
 .right-side-panel-content
-  padding 10px
+  padding 8px
   overflow-y scroll
   position absolute
   left 0
-  top 55px
+  top 42px
   right 0
   bottom 0
 .animate-fast

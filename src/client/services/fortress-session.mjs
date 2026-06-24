@@ -15,7 +15,16 @@ export const SEARCH_RESULT_RE = /共\s*(\d+)\s*行\s*(\d+)\s*\/\s*(\d+)/
 
 // 设备命令行提示符全局形态:<name> / [name] / name# / name>  (覆盖所有厂商)
 //   组1/组2(<> / [])仅华为用;组3(name# / name>)山石/思科/中兴/烽火共用,无法仅凭形态区分厂商。
+//   注意:严格版要求提示符独占整行(^...$),供 detectSessionState 使用以避免误伤含 >/# 的普通输出。
 export const DEVICE_PROMPT_RE = /^<([^>]+)>$|^\[([^\]]+)\]$|^([^\s>#]+)[#>]$/
+
+// 污染行后备正则(仅 detectAndExtractDevicePrompt 用,绝不用于 detectSessionState——否则 [蔡旭]请输入 :
+// 等菜单态也会被组5/组6匹配)。name 收紧到 [A-Za-z0-9._-]{3,}(排除中文/特殊符号/短误伤)。
+// 组1<name>组2尾随 | 组3[name]组4尾随 | 组5 name 组6 分隔符(#/>) 组7 尾随。
+// 把分隔符单独成组:污染轮据此重构出"纯净提示符" rawPromptLine,尾随内容只进 pollutedTail
+// (下游 detectVendor 用 ^...$ 锚定 promptPatterns,带尾随会失配 → 厂商识别退化)。
+export const DEVICE_PROMPT_POLLUTED_RE =
+  /^<([A-Za-z0-9._-]{3,})>([^\n]*)$|^\[([A-Za-z0-9._-]{3,})\]([^\n]*)$|^([A-Za-z0-9._-]{3,})([#>])([^\n]*)$/
 
 // 解析搜索结果状态栏 → { totalRows, currentRow, totalPages, isUnique }
 //   无状态栏 → totalRows=0(调用方据此判断"无匹配")。
@@ -70,25 +79,38 @@ export function parseSearchResultRow (raw, keyword) {
   }
 }
 
-// 从后往前找首条命中设备提示符形态的行 → { found, promptName, rawPromptLine, vendorHint }。
+// 从后往前找首条命中设备提示符形态的行 → { found, promptName, rawPromptLine, vendorHint, polluted, pollutedTail }。
 //   vendorHint:<> / [] 形态 → 'huawei'(华为特有);name# / name> 形态 → null(形态无法定厂商)。
+//   两轮匹配:第一轮严格独占行(优先,供 detectSessionState 同语义);第二轮污染兜底(只扫末 3 行,
+//   name 字符集收紧,容忍回显粘连如 <设备名>/show clock)。污染轮绝不用于 detectSessionState。
 export function detectAndExtractDevicePrompt (raw) {
   const lines = stripAnsi(raw).split('\n').map(l => l.trim()).filter(Boolean)
+  // 第一轮:严格独占行(原有逻辑)
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]
     const m = DEVICE_PROMPT_RE.exec(line)
     if (m) {
       const promptName = m[1] || m[2] || m[3] || ''
       const vendorHint = (m[1] || m[2]) ? 'huawei' : null
-      return {
-        found: true,
-        promptName,
-        rawPromptLine: line,
-        vendorHint
-      }
+      return { found: true, promptName, rawPromptLine: line, vendorHint, polluted: false, pollutedTail: '' }
     }
   }
-  return { found: false, promptName: '', rawPromptLine: '', vendorHint: null }
+  // 第二轮:污染行兜底(只扫末 3 行,降低普通输出误伤概率)
+  const tailLines = lines.slice(-3)
+  for (let i = tailLines.length - 1; i >= 0; i--) {
+    const line = tailLines[i]
+    const m = DEVICE_PROMPT_POLLUTED_RE.exec(line)
+    if (m) {
+      const promptName = m[1] || m[3] || m[5] || ''
+      const tail = m[2] || m[4] || m[7] || ''
+      const vendorHint = (m[1] || m[3]) ? 'huawei' : null
+      // 纯净化 rawPromptLine:只保留提示符本体(<name> / [name] / name#),尾随内容丢弃。
+      // 污染行如 <设备名>/show clock 原样传入 detectVendor 会因 ^...$ 锚定失配 → 厂商退化 null。
+      const rawPromptLine = m[1] ? '<' + m[1] + '>' : m[3] ? '[' + m[3] + ']' : m[5] + m[6]
+      return { found: true, promptName, rawPromptLine, vendorHint, polluted: true, pollutedTail: tail }
+    }
+  }
+  return { found: false, promptName: '', rawPromptLine: '', vendorHint: null, polluted: false, pollutedTail: '' }
 }
 
 // 判断当前处于堡垒机会话的哪一态。
@@ -147,4 +169,36 @@ export function detectPasswordPrompt (raw) {
     return { found: true, kind: 'password' }
   }
   return { found: false, kind: '' }
+}
+
+// 设备名核对(安全红线):期望名 expectedName 与实际提示符 promptName 是否匹配。
+//   规则:大小写无关完全相等,或「较短一方 ≥ 5 字符 且 为另一方以非字母数字为边界的子串」。
+//   边界要求:shorter 在 longer 中出现处的前后字符须为非字母数字(或字符串首/尾),
+//   用以区分 'NE40E' vs 'NE40E2'(粘连,分隔符是数字 → 不匹配→判登错)这类情形。
+//   已知局限:纯文本启发式无法区分同系列前缀 token 设备(如 NE40E vs NE40E-BACKUP,
+//   两者以 '-' 分隔,会判匹配)——调用方对过短期望名应另行降级(见 device-session.js)。
+export function nameMatches (expected, actual) {
+  const a = String(expected == null ? '' : expected).trim().toUpperCase()
+  const b = String(actual == null ? '' : actual).trim().toUpperCase()
+  if (!a || !b) {
+    return false
+  }
+  if (a === b) {
+    return true
+  }
+  const shorter = a.length <= b.length ? a : b
+  const longer = a.length <= b.length ? b : a
+  // 较短一方 < 5 字符:子串匹配过松易误伤同前缀设备,直接判不匹配(由调用方决定降级或中止)
+  if (shorter.length < 5) {
+    return false
+  }
+  const idx = longer.indexOf(shorter)
+  if (idx === -1) {
+    return false
+  }
+  // 边界:shorter 前后字符须非字母数字(或位于 longer 首尾)
+  const before = idx > 0 ? longer[idx - 1] : ''
+  const afterChar = (idx + shorter.length) < longer.length ? longer[idx + shorter.length] : ''
+  const isBoundary = ch => ch === '' || !/[A-Z0-9]/.test(ch)
+  return isBoundary(before) && isBoundary(afterChar)
 }

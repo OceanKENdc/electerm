@@ -167,7 +167,9 @@ export default auto(function Index (props) {
       'leftSidebarWidth',
       'transferTab',
       'sidebarPanelTab',
-      'openWidgetsModal'
+      'openWidgetsModal',
+      'rightPanelVisible',
+      'rightPanelTab'
     ]),
     fileTransfers: copiedTransfer,
     transferHistory: copiedHistory,

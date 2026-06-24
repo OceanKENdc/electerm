@@ -14,10 +14,11 @@ import {
   parseSearchResultRow,
   detectAndExtractDevicePrompt,
   detectSessionState,
-  detectPasswordPrompt
+  detectPasswordPrompt,
+  nameMatches
 } from '../services/fortress-session.mjs'
 import { detectVendor } from '../services/vendor-detector.mjs'
-import { cleanOutput } from '../services/device-output-handler.mjs'
+import { cleanOutput, detectCompletion } from '../services/device-output-handler.mjs'
 
 // 结构化设备错误:errorCode 给 AI 机读决策,message 给人读,context 附加终端状态。
 export function makeDeviceError (code, message, context = {}) {
@@ -78,6 +79,23 @@ export default Store => {
       throw new Error('已在设备会话,请先 disconnect_device 退出当前设备')
     }
 
+    // L3: 入口前置探测——JS 对象可能是脏的(上次失败没退干净),核对终端真实态
+    // 与上方"JS 知道在设备态则报错"互补:那条管"JS 知道",此处管"JS 不知道但终端其实在"
+    if (!tab.deviceSession || tab.deviceSession.sessionState !== 'device_session') {
+      const preStatus = store.mcpGetTerminalStatus({ tabId })
+      const prePw = detectPasswordPrompt(preStatus.output)
+      if (prePw.found) {
+        throw makeDeviceError('need_password',
+          '安全中止:当前终端处于改密/密码交互态,请人工处理后再 connect_device(AI 不会自动代填密码)',
+          { passwordKind: prePw.kind })
+      }
+      if (detectSessionState(preStatus.output) === 'device_session') {
+        // JS 空态但终端在设备态(上次失败没退干净)→ 先 q 退出对齐,绝不盲发 /keyword 到设备命令行
+        store.mcpSendTerminalCommand({ command: 'q', tabId, inputOnly: false })
+        await store.mcpWaitForTerminalIdle({ tabId, timeout: 8000, minWait: 2000, lines: 30 })
+      }
+    }
+
     // 挂初始上下文(后续全程操作代理对象,改动触发响应式)
     tab.deviceSession = createEmptyDeviceSession()
     const ds = tab.deviceSession
@@ -122,14 +140,40 @@ export default Store => {
 
     // Enter 登录(空命令 + 回车)
     store.mcpSendTerminalCommand({ command: '', tabId, inputOnly: false })
-    const loginIdle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 25000, minWait: 3000, lines: 300 })
-    const promptInfo = detectAndExtractDevicePrompt(loginIdle.output)
+    // L5: handlePager=true → 若 banner 触发 --More--,自动发空格续读直到翻完
+    const loginIdle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 25000, minWait: 3000, lines: 300, handlePager: true })
+    // L1: idle 可能因 4s debounce 提前返回(提示符还没进 buffer),补偿轮询直到提示符出现或真超时
+    const { promptInfo: p1, output: l1Output } = await store.mcpWaitForDevicePrompt({ tabId, idleResult: loginIdle, timeout: 8000 })
+    let promptInfo = p1
+    let loginOutput = l1Output
     if (!promptInfo.found) {
       const status = store.mcpGetTerminalStatus({ tabId })
       if (status.hasPasswordPrompt) {
         throw makeDeviceError('need_password', '设备登录需要密码/验证码,请在终端手动输入完成登录', { hasPasswordPrompt: true })
+      }
+      // L2: 核对终端真实态。L1 补偿轮询已尽力,但提示符仍没进输出→区分"真未登录"vs"检测漏判"
+      const state = detectSessionState(loginOutput)
+      if (state === 'device_session') {
+        // 终端确在设备态(检测漏判)→ 上下文恢复,不发 q(避免误退已登录设备)
+        // L1 返回后终端可能又输出了提示符 → 读最新末 20 行快照再试 detectAndExtractDevicePrompt
+        // (此前对 L1 旧 output 重跑是死代码:同一份输出,纯函数结果恒定,found 必为 false)
+        loginOutput = store.mcpGetTerminalStatus({ tabId }).output
+        // 红线:恢复路径同样过改密态拦截(用最新快照)
+        const pwPrompt2 = detectPasswordPrompt(loginOutput)
+        if (pwPrompt2.found) {
+          tab.deviceSession = createEmptyDeviceSession()
+          throw makeDeviceError('need_password', '安全中止:设备登录后处于改密/密码交互态,请人工处理后再 connect_device(AI 不会自动代填密码)', { passwordKind: pwPrompt2.kind })
+        }
+        const recovered = detectAndExtractDevicePrompt(loginOutput)
+        if (recovered.found) {
+          promptInfo = recovered // 赋值后 fallthrough 到设备名核对
+        } else {
+          throw makeDeviceError('prompt_not_detected',
+            '已进入设备态但无法解析提示符(厂商形态可能未覆盖)。请在终端核对当前设备,或手动退出后重试。未自动发 q(避免误退已登录设备)。',
+            { sessionState: 'device_session', connectionAlive: status.connectionAlive })
+        }
       } else {
-        // 清理现场：发 q 重置到堡垒机菜单态
+        // 真不是设备态 → 发 q 清理现场
         store.mcpSendTerminalCommand({ command: 'q', tabId, inputOnly: false })
         await store.mcpWaitForTerminalIdle({ tabId, timeout: 5000, minWait: 2000, lines: 20 })
         tab.deviceSession = createEmptyDeviceSession()
@@ -141,7 +185,7 @@ export default Store => {
     // 即使检测到了设备提示符,若 buffer 末尾是改密/密码/验证码提示,说明设备实际处于
     // 非命令行交互态。此时绝不能继续——关分页命令、后续运维命令都会被当密码提交进改密框,
     // 有改错密码、锁死设备的风险。不自动发 q(改密态 q 也可能被当输入),直接重置上下文中止。
-    const pwPrompt = detectPasswordPrompt(loginIdle.output)
+    const pwPrompt = detectPasswordPrompt(loginOutput)
     if (pwPrompt.found) {
       tab.deviceSession = createEmptyDeviceSession()
       const kindText = pwPrompt.kind === 'change_password'
@@ -158,11 +202,12 @@ export default Store => {
     // === 设备名安全核对(红线) ===
     ds.deviceName = promptInfo.promptName
     if (expectedName) {
-      // 双向 includes:容忍提示符是资源名子串 / 带域名后缀(大小写无关)
-      const a = expectedName.toUpperCase()
-      const b = promptInfo.promptName.toUpperCase()
-      if (!a.includes(b) && !b.includes(a)) {
-        // 登错 → 立即 q 退出 + 重置 + 中止
+      // 期望名过短(<5字符):nameMatches 子串匹配过松易误伤同前缀设备 → 降级"未核对",
+      // 让 AI 复述确认,不直接判登错(短名匹配可信度低,宁可问人也不要误退/误执行)
+      if (expectedName.trim().length < 5) {
+        ds.deviceNameUnchecked = true
+      } else if (!nameMatches(expectedName, promptInfo.promptName)) {
+        // 登错 → 立即 q 退出 + 重置 + 中止(绝不在错设备上执行命令)
         store.mcpSendTerminalCommand({ command: 'q', tabId, inputOnly: false })
         await store.mcpWaitForTerminalIdle({ tabId, timeout: 5000, minWait: 2000, lines: 20 })
         tab.deviceSession = createEmptyDeviceSession()
@@ -170,8 +215,9 @@ export default Store => {
           `安全中止:登录后设备提示符名为 "${promptInfo.promptName}",与目标 "${expectedName}" 不匹配,已自动退出(q)。请确认目标设备。`,
           { promptName: promptInfo.promptName, expectedName }
         )
+      } else {
+        ds.deviceNameUnchecked = false
       }
-      ds.deviceNameUnchecked = false
     } else {
       // 无期望名:只确认进入了设备提示符形态,名字未经严格核对 → AI 需向用户复述确认
       ds.deviceNameUnchecked = true
@@ -182,7 +228,7 @@ export default Store => {
     applyVendor(ds, detectVendor({
       resourceType: ds.resourceType || args.resourceType,
       prompt: promptInfo.rawPromptLine,
-      versionOutput: loginIdle.output.slice(-500)
+      versionOutput: loginOutput.slice(-500)
     }))
 
     ds.sessionState = 'device_session'
@@ -205,6 +251,29 @@ export default Store => {
         ? `已登录设备(提示符:${ds.deviceName})。⚠ 设备名未能严格核对,执行命令前请先向用户复述该设备名请其确认。${ds.vendorLabel ? '厂商:' + ds.vendorLabel : ''}`
         : `已登录设备 ${ds.deviceName}${ds.vendorLabel ? '(' + ds.vendorLabel + ')' : ''}`
     }
+  }
+
+  // L1: idle 时序补偿——mcpWaitForTerminalIdle 可能因 4s debounce 提前返回(提示符还没进 buffer),
+  // 此方法做补偿轮询,直到提示符出现或真超时。不改 tab.jsx 全局 4s 阈值。
+  Store.prototype.mcpWaitForDevicePrompt = async function ({ tabId, idleResult, timeout = 8000 }) {
+    const { store } = window
+    let promptInfo = detectAndExtractDevicePrompt(idleResult.output)
+    if (promptInfo.found || idleResult.timedOut) {
+      return { promptInfo, output: idleResult.output, waited: 0 }
+    }
+    // idle 提前返回但非真超时 → 短轮询等提示符真正进 buffer
+    const start = Date.now()
+    let output = idleResult.output
+    while (Date.now() - start < timeout) {
+      await new Promise(resolve => setTimeout(resolve, 400))
+      const s = store.mcpGetTerminalStatus({ tabId }) // 只读末 20 行,无副作用
+      output = s.output
+      promptInfo = detectAndExtractDevicePrompt(s.output)
+      if (promptInfo.found) {
+        return { promptInfo, output, waited: Date.now() - start }
+      }
+    }
+    return { promptInfo, output, waited: Date.now() - start }
   }
 
   // 在已登录设备上执行命令。Gate 在 agent.js 层已拦截分类,此处只执行 + 清洗输出。
@@ -251,8 +320,14 @@ export default Store => {
     store.mcpSendTerminalCommand({ command, tabId, inputOnly: false })
     ds.lastCommandTimestamp = Date.now()
 
-    const idle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 30000, lines: 100 })
+    // L6: handlePager=true → 命令输出触发 --More-- 时自动续读;lines:300 与登录一致
+    const idle = await store.mcpWaitForTerminalIdle({ tabId, timeout: 30000, lines: 300, handlePager: true })
     const cleaned = cleanOutput(idle.output, ds.promptPatterns, command)
+
+    // L6: 超时时用 detectCompletion 区分"输出可能翻完"vs"卡在交互命令"
+    // errorCode 保持 command_timeout(与 agent.js system prompt / SUGGESTED_ACTION 表对齐),
+    // 用 outputComplete 字段承载 L6 区分意图(AI 据此决定是否采纳现有输出而非重试)
+    const completion = idle.timedOut ? detectCompletion(idle.output, ds.promptPatterns) : null
 
     return {
       success: !idle.timedOut,
@@ -260,8 +335,10 @@ export default Store => {
       lineCount: idle.lineCount,
       timedOut: idle.timedOut,
       errorCode: idle.timedOut ? 'command_timeout' : null,
+      outputComplete: idle.timedOut ? !!(completion && completion.completed) : null,
       deviceName: ds.deviceName,
       vendorKey: ds.vendorKey,
+      deviceNameUnchecked: ds.deviceNameUnchecked,
       sessionState: 'device_session'
     }
   }

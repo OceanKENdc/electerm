@@ -4,10 +4,6 @@ import AIStopIcon from './ai-stop-icon'
 import AgentToolCallCard from './agent-tool-call-card'
 import { runAgentLoop } from './agent'
 import {
-  Alert,
-  Tooltip
-} from 'antd'
-import {
   CopyOutlined,
   CloseOutlined,
   CaretDownOutlined,
@@ -179,59 +175,9 @@ export default function AIChatHistoryItem ({ item }) {
     )
   }
 
-  const alertProps = {
-    title: (
-      <div className='ai-history-item-title'>
-        <span className='pointer mg1r' onClick={toggleOutput}>
-          {showOutput ? <CaretDownOutlined /> : <CaretRightOutlined />}
-        </span>
-        <span>{prompt}</span>
-      </div>
-    ),
-    type: 'info'
-  }
-
   function handleDel (e) {
     e.stopPropagation()
     window.store.removeAiHistory(item.id)
-  }
-
-  function handleCopy () {
-    copy(prompt)
-  }
-
-  function renderTitle () {
-    return (
-      <div>
-        {nameAI && (
-          <p>
-            <b>Name:</b> {nameAI}
-          </p>
-        )}
-        <p>
-          <b>Model:</b> {modelAI}
-        </p>
-        <p>
-          <b>Role:</b> {roleAI}
-        </p>
-        <p>
-          <b>Base URL:</b> {baseURLAI}
-        </p>
-        <p>
-          <b>Time:</b> {new Date(item.timestamp).toLocaleString()}
-        </p>
-        <p>
-          <CopyOutlined
-            className='pointer'
-            onClick={handleCopy}
-          />
-          <CloseOutlined
-            className='pointer mg1l'
-            onClick={handleDel}
-          />
-        </p>
-      </div>
-    )
   }
 
   function renderToolCalls () {
@@ -249,10 +195,18 @@ export default function AIChatHistoryItem ({ item }) {
 
   return (
     <div className='chat-history-item'>
-      <div className='mg1y'>
-        <Tooltip title={renderTitle()}>
-          <Alert {...alertProps} />
-        </Tooltip>
+      <div className='chat-message msg-user'>
+        <div className='msg-bubble'>
+          <span className='pointer mg1r' onClick={toggleOutput}>
+            {showOutput ? <CaretDownOutlined /> : <CaretRightOutlined />}
+          </span>
+          <span>{prompt}</span>
+        </div>
+        <div className='msg-meta'>
+          <span className='msg-time'>{new Date(item.timestamp).toLocaleTimeString()}</span>
+          <CopyOutlined className='pointer mg1l' onClick={() => copy(prompt)} />
+          <CloseOutlined className='pointer mg1l' onClick={handleDel} />
+        </div>
       </div>
       {renderToolCalls()}
       {reasoning && (
