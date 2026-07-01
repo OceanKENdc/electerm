@@ -804,7 +804,7 @@ export default Store => {
     const exitFile = `/tmp/electerm-${taskId}.exit`
 
     // Validate that taskId contains no path traversal or shell metacharacters
-    if (/[;&|`$(){}\\n\\r'"<>]/.test(taskId) || taskId.includes('..')) {
+    if (/[;&|`$(){}\n\r'"<>]/.test(taskId) || taskId.includes('..')) {
       throw new Error('Invalid task identifier')
     }
 

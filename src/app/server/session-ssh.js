@@ -212,8 +212,11 @@ class TerminalSshBase extends TerminalBase {
   }
 
   catPrivateKeyInJumpServer (conn, filePath) {
-    // Validate path is under ~/.ssh/ and contains no traversal
-    if (!filePath || filePath.includes('..') || (!filePath.startsWith('~/.ssh/') && !filePath.startsWith('/.ssh/'))) {
+    // Strict whitelist: only ~/.ssh/<name> or /.ssh/<name> with safe filename chars.
+    // A whitelist (not a leaky blacklist) blocks ALL shell metacharacters — including
+    // space, quotes, $, backticks, glob, newline — so the unquoted `cat ${filePath}`
+    // below cannot be subverted.
+    if (!/^~?\/\.ssh\/[A-Za-z0-9._-]+$/.test(filePath)) {
       throw new Error(`Invalid private key path: ${filePath}`)
     }
     return this.runCmd(`cat ${filePath}`, conn)
@@ -760,9 +763,9 @@ class TerminalSshBase extends TerminalBase {
 
   async sshConnect () {
     this._retryCount = (this._retryCount || 0) + 1
-    if (this._retryCount > 5) {
+    if (this._retryCount > 10) {
       this._retryCount = 0
-      throw new Error('SSH authentication failed after 5 retries')
+      throw new Error('SSH authentication failed after 10 retries')
     }
     const { initOptions } = this
     const { Client } = require('@electerm/ssh2')
