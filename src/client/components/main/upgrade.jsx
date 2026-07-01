@@ -34,7 +34,7 @@ const downloadMirrorList = [
 
 export default class Upgrade extends PureComponent {
   state = {
-    mirror: downloadMirrorList[1]
+    mirror: downloadMirrorList[0]
   }
 
   downloadTimer = null
