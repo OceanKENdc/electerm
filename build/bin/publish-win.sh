@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
-# Electerm (netops fork) — one-shot Windows NSIS build + publish to self-hosted server.
+# Electerm (netops fork) — one-shot Windows NSIS build + publish via self-hosted HTTP API.
+#
+# Upload goes to your Django endpoint (POST /api/release-upload/), NOT ssh/scp.
+# Server side: a Django view that writes the file into the web root (see plan
+# section "改动 5/6/7"), plus nginx `client_max_body_size` raised for the exe.
 #
 # Usage:
-#   PUBLISH_HOST=deploy@itoolcenter.cn npm run pw
-#   # optional: PUBLISH_PATH=/var/www/itoolcenter  PUBLISH_BASE_URL=https://itoolcenter.cn
-#   # optional: PUBLISH_SSH_PORT=22  PUBLISH_SCP_OPTS="-i ~/.ssh/id_rsa"
+#   PUBLISH_TOKEN=把密钥放这里  npm run pw
+#   # optional: PUBLISH_BASE_URL=https://itoolcenter.cn
 #   # or:  source ~/.electerm-publish.env && npm run pw   (env file, do NOT commit it)
 #
 # Atomic upload order (DO NOT reorder):
 #   1. exe   (big, slow; version.html/json still old -> clients see nothing)
 #   2. json  (points to new exe; version.html still old -> clients don't trigger)
-#   3. version.html (atomic mv -> clients instantly see new version, full chain ready)
+#   3. version.html (server does os.replace -> clients instantly see new version)
+# curl -f makes any 4xx/5xx exit non-zero; with `set -e` the run aborts before
+# the version.html commit if exe/json failed — i.e. clients never see a half release.
 set -euo pipefail
 
 # ---- locate repo root (this script lives in build/bin) ----
@@ -18,20 +23,14 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/../.."
 
 # ---- 0. required env ----
-if [ -z "${PUBLISH_HOST:-}" ]; then
-  echo "[publish] ERROR: set PUBLISH_HOST, e.g.  PUBLISH_HOST=deploy@itoolcenter.cn npm run pw"
-  echo "[publish]        or put it in ~/.electerm-publish.env and 'source' it first."
-  exit 1
-fi
-PUBLISH_PATH="${PUBLISH_PATH:-/var/www/itoolcenter}"
 PUBLISH_BASE_URL="${PUBLISH_BASE_URL:-https://itoolcenter.cn}"
-SSH_PORT="${PUBLISH_SSH_PORT:-22}"
-SCP_OPTS="${PUBLISH_SCP_OPTS:-}"   # e.g. -i /path/to/key  -o StrictHostKeyChecking=no
+UPLOAD_URL="${PUBLISH_BASE_URL%/}/api/release-upload/"
+: "${PUBLISH_TOKEN:?PUBLISH_TOKEN is required - set it to the shared secret from Django settings}"
 
-echo "[publish] host=$PUBLISH_HOST path=$PUBLISH_PATH base=$PUBLISH_BASE_URL"
+echo "[publish] base=$PUBLISH_BASE_URL endpoint=$UPLOAD_URL"
 
 # ---- 1. read version (single source of truth for the whole run) ----
-VERSION="$(node -p "require('./package.json').version")"
+VERSION="$(node -e 'console.log(require("./package.json").version)')"
 FILE_NAME="Teleterm-${VERSION}-win-x64-installer.exe"
 DIST_FILE="dist/${FILE_NAME}"
 echo "[publish] version=$VERSION file=$FILE_NAME"
@@ -62,29 +61,25 @@ META_DIR="dist/release-meta"
   echo "[publish] ERROR: metadata not generated"; exit 1
 }
 
-# ---- 5. ensure remote dirs (idempotent) ----
-echo "[publish] step 3/4 ensure remote dirs..."
-ssh -p "$SSH_PORT" $SCP_OPTS "$PUBLISH_HOST" \
-  "mkdir -p '$PUBLISH_PATH/data' '$PUBLISH_PATH/releases'"
+# ---- 5. upload via HTTP (atomic order: exe -> json -> version) ----
+echo "[publish] step 3/4 upload exe..."
+curl -fsS -X POST "$UPLOAD_URL" \
+  -H "Authorization: Bearer $PUBLISH_TOKEN" \
+  -F "target=exe" \
+  -F "file=@${DIST_FILE}" \
+  --max-time 600
 
-# ---- 6. atomic upload (exe -> json -> version.html) ----
-echo "[publish] step 4/4 upload..."
+echo "[publish] step 4a/4 upload json..."
+curl -fsS -X POST "$UPLOAD_URL" \
+  -H "Authorization: Bearer $PUBLISH_TOKEN" \
+  -F "target=json" \
+  -F "file=@${META_DIR}/electerm-github-release.json"
 
-echo "[publish]   - exe"
-scp -P "$SSH_PORT" $SCP_OPTS "$DIST_FILE" \
-  "$PUBLISH_HOST:$PUBLISH_PATH/releases/${FILE_NAME}"
-
-echo "[publish]   - release.json"
-scp -P "$SSH_PORT" $SCP_OPTS \
-  "$META_DIR/electerm-github-release.json" \
-  "$PUBLISH_HOST:$PUBLISH_PATH/data/electerm-github-release.json"
-
-echo "[publish]   - version.html (atomic)"
-scp -P "$SSH_PORT" $SCP_OPTS \
-  "$META_DIR/version.html" \
-  "$PUBLISH_HOST:$PUBLISH_PATH/version.html.new"
-ssh -p "$SSH_PORT" $SCP_OPTS "$PUBLISH_HOST" \
-  "mv -f '$PUBLISH_PATH/version.html.new' '$PUBLISH_PATH/version.html'"
+echo "[publish] step 4b/4 upload version.html (atomic commit)..."
+curl -fsS -X POST "$UPLOAD_URL" \
+  -H "Authorization: Bearer $PUBLISH_TOKEN" \
+  -F "target=version" \
+  -F "file=@${META_DIR}/version.html"
 
 echo "[publish] DONE"
 echo "[publish] verify: curl -s $PUBLISH_BASE_URL/version.html"
