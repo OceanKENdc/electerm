@@ -84,7 +84,15 @@ exports.createApp = async function () {
     app.commandLine.appendSwitch('--enable-transparent-visuals')
     app.commandLine.appendSwitch('--in-process-gpu')
   }
-  if (process.platform === 'linux' || process.env.DISABLE_HARDWARE_ACCELERATION) {
+  // Windows: also disable GPU hardware acceleration by default. Some Windows
+  // GPU drivers crash under Electron 41's GPU acceleration, which takes down
+  // the render process (render-process-gone: crashed → black screen). Linux
+  // was already covered above; win32 must be covered too. See GPU_ERROR_SUGGESTION.
+  if (
+    process.platform === 'linux' ||
+    process.platform === 'win32' ||
+    process.env.DISABLE_HARDWARE_ACCELERATION
+  ) {
     app.disableHardwareAcceleration()
   }
   if (process.env.DISABLE_GPU_SANDBOX) {
