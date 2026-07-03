@@ -56,7 +56,8 @@ if (!FILE_NAME.endsWith('win-x64-installer.exe')) {
   process.exit(1)
 }
 
-const DIST_FILE = path.join(ROOT, 'dist', FILE_NAME)
+const DIST_DIR_NAME = builderConf.directories.output || 'dist'
+const DIST_FILE = path.join(ROOT, DIST_DIR_NAME, FILE_NAME)
 if (!fs.existsSync(DIST_FILE)) {
   console.error(`[gen-meta] dist artifact not found: ${DIST_FILE}`)
   console.error('[gen-meta] run `npm run b && npm run pb` + electron-builder first.')

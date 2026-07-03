@@ -8,6 +8,12 @@ import {
 } from './constants'
 import dayjs from 'dayjs'
 
+// 合法语义版本号:v 可选 + x.y.z。用于过滤代理拦截页 / 空内容等非法返回
+const VERSION_RE = /^v?\d+\.\d+\.\d+/
+function isValidVersion (s) {
+  return typeof s === 'string' && VERSION_RE.test(s.trim())
+}
+
 async function fetchData (url, options) {
   const data = {
     action: 'fetch',
@@ -58,15 +64,17 @@ export async function getLatestReleaseVersion (n) {
 
   let url = `${baseUpdateCheckUrls[0]}/version.html${q}`
   let tagName = await getInfo(url)
-  if (!tagName) {
+  if (!isValidVersion(tagName)) {
+    // 主源失败或返回非法内容(如代理拦截页)→ 尝试备用源
     url = `${baseUpdateCheckUrls[1]}/version.html${q}`
     tagName = await getInfo(url)
   }
-  if (tagName) {
+  if (isValidVersion(tagName)) {
     return {
-      tag_name: tagName
+      tag_name: tagName.trim()
     }
   }
+  // 两个源都拿不到合法版本号 → 返回 undefined,由调用方提示"检查失败"
 }
 
 export async function getLatestReleaseInfo () {
