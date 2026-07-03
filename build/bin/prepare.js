@@ -25,6 +25,8 @@ if (isWin) {
 } else {
   delete pack.dependencies['node-powershell']
 }
+// Test-only dep that leaked into `dependencies` upstream — must never ship.
+delete pack.dependencies['@playwright/test']
 
 echo('start pack prepare')
 // echo('install test deps')
@@ -50,7 +52,32 @@ require('fs').writeFileSync(
   )
 )
 
-exec(`cd work/app && npm i --omit=dev && cd ${cwd}`)
+const installRes = exec(`cd work/app && npm i --omit=dev --ignore-scripts && cd ${cwd}`)
+if (installRes.code !== 0) {
+  echo('prepare: FATAL npm install failed in work/app (see stdout/stderr above)')
+  process.exit(1)
+}
+
+// Reuse root's prebuilt node-pty native binaries instead of letting
+// electron-builder's @electron/rebuild recompile node-pty inside work/app.
+// node-pty's deps/winpty/src/winpty.gyp runs `cmd /c "cd shared && GetCommitHash.bat"`
+// at gyp-load time, which fails under @electron/rebuild. The root copy is already
+// built for the correct Electron 41 ABI (x64--145) by build/bin/post-install.js,
+// so copying it makes @electron/rebuild see a matching build and skip node-pty.
+if (isWin) {
+  const fsOk = require('fs')
+  const ptySrc = resolve(__dirname, '../../node_modules/node-pty/build')
+  const ptyDst = resolve(__dirname, '../../work/app/node_modules/node-pty/build')
+  if (fsOk.existsSync(ptySrc)) {
+    if (fsOk.existsSync(ptyDst)) {
+      rm('-rf', ptyDst)
+    }
+    cp('-R', ptySrc, ptyDst)
+    echo('prepare: copied prebuilt node-pty binaries into work/app (ABI x64--145)')
+  } else {
+    echo('prepare: WARN root node-pty/build not found — native pty may fail to load')
+  }
+}
 rm('-rf', 'work/app/node_modules/.bin')
 // Remove axios browser/ESM builds and unnecessary files (keep only lib/ and node CJS)
 rm('-rf', 'work/app/node_modules/axios/dist/esm')
@@ -99,12 +126,48 @@ rm('-rf', 'work/app/node_modules/node-pty/lib/*.test.js.map')
 rm('-rf', 'work/app/node_modules/node-pty/lib/testUtils.test.js')
 rm('-rf', 'work/app/node_modules/node-pty/lib/testUtils.test.js.map')
 
-// yarn auto clean
+// yarn auto clean (non-fatal: only shrinks bundle, missing yarn is OK)
 cp('-r', 'build/bin/.yarnclean', 'work/app/')
-exec(`cd work/app && yarn generate-lock-entry > yarn.lock && yarn autoclean --force && cd ${cwd}`)
+const yarnRes = exec(`cd work/app && yarn generate-lock-entry > yarn.lock && yarn autoclean --force && cd ${cwd}`)
+if (yarnRes.code !== 0) {
+  echo('prepare: WARN yarn autoclean skipped/failed (non-fatal, bundle may be slightly larger)')
+}
 rm('-rf', 'work/app/.yarnclean')
 rm('-rf', 'work/app/package-lock.json')
 rm('-rf', 'work/app/yarn.lock')
+
+// Final gate: EVERY production dependency must actually resolve — not just
+// exist as a directory. This blocks the two ways node_modules ends up broken:
+//   (a) `npm i` finishing half-installed (root cause of the 7/2 build whose
+//       app.asar shipped without electron-log → "Cannot find module
+//       'electron-log'" crash on launch);
+//   (b) yarn autoclean stripping a package's main entry but leaving its folder.
+// require.resolve follows Node's full resolution (main/exports/extensions)
+// without executing any code, so it is safe and accurate.
+const nmDir = resolve(__dirname, '../../work/app/node_modules')
+const allDeps = Object.keys(pack.dependencies || {})
+const missing = allDeps.filter(p => {
+  try {
+    require.resolve(p, { paths: [nmDir] })
+    return false
+  } catch (e) {
+    return true
+  }
+})
+// node-pty's JS entry resolving only proves the package is present; its native
+// .node binary must come from the node-pty/build copy step above. Assert it.
+if (isWin && !require('fs').existsSync(resolve(nmDir, 'node-pty/build'))) {
+  missing.push('node-pty/build (native binaries)')
+}
+if (missing.length) {
+  echo('prepare: FATAL — these production deps failed to resolve in work/app/node_modules:')
+  missing.forEach(p => echo('          - ' + p))
+  echo('prepare: npm install in work/app was incomplete, or yarn autoclean stripped a needed file.')
+  echo('         Delete work/ and re-run `npm run b`. Do NOT build an installer from this state.')
+  process.exit(1)
+}
+echo(`prepare: all ${allDeps.length} production deps verified resolvable in work/app/node_modules`)
+
 require('./clean-empty-folders').main()
 
 const endTime = +new Date()
