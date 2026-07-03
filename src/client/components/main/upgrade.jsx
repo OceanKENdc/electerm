@@ -9,13 +9,13 @@ import {
   isMac,
   isWin,
   packInfo,
-  downloadUpgradeTimeout
+  downloadUpgradeTimeout,
+  displayName
 } from '../../common/constants'
 import { checkSkipSrc } from '../../common/check-skip-src'
 import { debounce } from 'lodash-es'
 import newTerm from '../../common/new-terminal'
 import Markdown from '../common/markdown'
-import downloadMirrors from '../../common/download-mirrors'
 import { refsStatic } from '../common/ref'
 import message from '../common/message'
 import './upgrade.styl'
@@ -162,7 +162,7 @@ export default class Upgrade extends PureComponent {
     })
     if (!releaseVer) {
       return this.changeProps({
-        error: 'Can not get version info'
+        error: 'Can not get version info (please check network / proxy settings)'
       })
     }
     const { skipVersion = 'v0.0.0' } = this.props
@@ -250,17 +250,15 @@ export default class Upgrade extends PureComponent {
   }
 
   renderLinks = () => {
+    const { remoteVersion } = this.props.upgradeInfo
+    const ver = (remoteVersion || '').replace(/^v/, '')
+    const fileName = `${displayName}-${ver}-win-x64-installer.exe`
+    const downloadUrl = `${homepage}releases/${fileName}`
     return (
       <div>
         <p>
           {e('manuallyDownloadFrom')}:
-          {
-            downloadMirrors.map((d) => {
-              return (
-                <Link to={d.url} className='mg1l' key={d.url}>{d.name}</Link>
-              )
-            })
-          }
+          <Link to={downloadUrl} className='mg1l'>{fileName}</Link>
         </p>
         {this.renderChangeLog()}
       </div>

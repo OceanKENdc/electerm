@@ -24,7 +24,7 @@ cd "$SCRIPT_DIR/../.."
 
 # ---- 0. required env ----
 PUBLISH_BASE_URL="${PUBLISH_BASE_URL:-https://itoolcenter.cn}"
-UPLOAD_URL="${PUBLISH_BASE_URL%/}/api/release-upload/"
+UPLOAD_URL="${PUBLISH_BASE_URL%/}/api/release-upload"
 : "${PUBLISH_TOKEN:?PUBLISH_TOKEN is required - set it to the shared secret from Django settings}"
 
 echo "[publish] base=$PUBLISH_BASE_URL endpoint=$UPLOAD_URL"
@@ -32,13 +32,19 @@ echo "[publish] base=$PUBLISH_BASE_URL endpoint=$UPLOAD_URL"
 # ---- 1. read version (single source of truth for the whole run) ----
 VERSION="$(node -e 'console.log(require("./package.json").version)')"
 FILE_NAME="Teleterm-${VERSION}-win-x64-installer.exe"
-DIST_FILE="dist/${FILE_NAME}"
+DIST_DIR="$(node -e 'console.log(require("./electron-builder.json").directories.output || "dist")')"
+DIST_FILE="${DIST_DIR}/${FILE_NAME}"
 echo "[publish] version=$VERSION file=$FILE_NAME"
 
 # ---- 2. build (reuse the known-good pipeline incl. the 5 fixed pitfalls) ----
 echo "[publish] step 1/4 build..."
 npm run b
 npm run pb
+# electron-builder.json 的 win/mac/linux publish.channel 是 "${env.WORKFLOW_NAME}";
+# 即便带 --publish never,electron-builder 在构建期仍会展开该占位符,未定义则报
+# "cannot expand pattern ${env.WORKFLOW_NAME}: env WORKFLOW_NAME is not defined"。
+# 本地/手动发布一律取 latest(与 GitHub provider 默认 channel 一致)。
+export WORKFLOW_NAME="${WORKFLOW_NAME:-latest}"
 ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/" \
 ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/" \
   ./node_modules/.bin/electron-builder \
@@ -54,9 +60,9 @@ echo "[publish] built $SIZE bytes -> $DIST_FILE"
 echo "[publish] step 2/4 gen metadata..."
 node build/bin/gen-release-meta.js \
   --base-url "$PUBLISH_BASE_URL" \
-  --out-dir dist/release-meta
+  --out-dir "${DIST_DIR}/release-meta"
 
-META_DIR="dist/release-meta"
+META_DIR="${DIST_DIR}/release-meta"
 [ -f "$META_DIR/version.html" ] && [ -f "$META_DIR/electerm-github-release.json" ] || {
   echo "[publish] ERROR: metadata not generated"; exit 1
 }
