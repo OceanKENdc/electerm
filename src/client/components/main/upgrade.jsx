@@ -1,6 +1,6 @@
 import { PureComponent } from 'react'
 import { CloseOutlined, MinusSquareOutlined, UpCircleOutlined } from '@ant-design/icons'
-import { Button, Select, Space } from 'antd'
+import { Button } from 'antd'
 import { getLatestReleaseInfo, getLatestReleaseVersion } from '../../common/update-check'
 import upgrade from '../../common/upgrade'
 import compare from '../../common/version-compare'
@@ -25,17 +25,8 @@ const {
   homepage
 } = packInfo
 
-const downloadMirrorList = [
-  'github',
-  'gh-proxy',
-  'sourceforge',
-  'r2'
-]
-
 export default class Upgrade extends PureComponent {
-  state = {
-    mirror: downloadMirrorList[0]
-  }
+  state = {}
 
   downloadTimer = null
 
@@ -79,12 +70,6 @@ export default class Upgrade extends PureComponent {
 
   handleClose = () => {
     window.store.upgradeInfo = {}
-  }
-
-  handleMirrorChange = (mirror) => {
-    this.setState({
-      mirror
-    })
   }
 
   onData = (upgradePercent) => {
@@ -131,7 +116,6 @@ export default class Upgrade extends PureComponent {
     })
     const proxy = window.store.getProxySetting()
     this.update = await upgrade({
-      mirror: this.state.mirror,
       proxy,
       onData: this.onData,
       onEnd: this.onEnd,
@@ -229,10 +213,6 @@ export default class Upgrade extends PureComponent {
       <div className='pd1t'>
         <div className='bold'>Changelog:</div>
         <Markdown text={releaseInfo.body} />
-        <Link
-          to={packInfo.releases}
-        >{e('moreChangeLog')}
-        </Link>
       </div>
     )
   }
@@ -265,22 +245,6 @@ export default class Upgrade extends PureComponent {
     )
   }
 
-  renderMirrorSelector = () => {
-    return (
-      <Select
-        value={this.state.mirror}
-        onChange={this.handleMirrorChange}
-        getPopupContainer={() => document.body}
-        size='small'
-        style={{ height: 32 }}
-      >
-        {downloadMirrorList.map((opt) => (
-          <Select.Option key={opt} value={opt}>{opt}</Select.Option>
-        ))}
-      </Select>
-    )
-  }
-
   renderUpgradeButton = () => {
     const { upgrading, upgradePercent, checkingRemoteVersion } = this.props.upgradeInfo
     if (upgrading) {
@@ -299,19 +263,16 @@ export default class Upgrade extends PureComponent {
       )
     }
     return (
-      <Space.Compact>
-        {this.renderMirrorSelector()}
-        <Button
-          type='primary'
-          icon={<UpCircleOutlined />}
-          loading={checkingRemoteVersion}
-          disabled={checkingRemoteVersion}
-          onClick={() => this.doUpgrade()}
-          className='mg1b'
-        >
-          {e('upgrade')}
-        </Button>
-      </Space.Compact>
+      <Button
+        type='primary'
+        icon={<UpCircleOutlined />}
+        loading={checkingRemoteVersion}
+        disabled={checkingRemoteVersion}
+        onClick={() => this.doUpgrade()}
+        className='mg1b'
+      >
+        {e('upgrade')}
+      </Button>
     )
   }
 

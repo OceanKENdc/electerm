@@ -16,20 +16,6 @@ const globalState = require('./global-state')
 
 rp.defaults.proxy = false
 
-function getUrl (url, mirror) {
-  if (mirror === 'gh-proxy') {
-    return `https://electerm-mirror.html5beta.com/${url}`
-  } if (mirror === 'sourceforge') {
-    const arr = url.split('/')
-    const len = arr.length
-    return `https://master.dl.sourceforge.net/project/electerm.mirror/${arr[len - 2]}/${arr[len - 1]}?viasf=1`
-  } else if (mirror === 'r2') {
-    return `https://electerm-store.html5beta.com/r/${url.split('/').pop()}`
-  } else {
-    return url
-  }
-}
-
 function getReleaseInfo (
   filter, releaseInfoUrl, agent
 ) {
@@ -58,8 +44,7 @@ class Upgrade {
     const {
       id,
       ws,
-      proxy,
-      mirror
+      proxy
     } = this.options
     const agent = createProxyAgent(proxy)
     const releaseInfoUrl = `${packInfo.homepage}/data/electerm-github-release.json?_=${+new Date()}`
@@ -83,7 +68,7 @@ class Upgrade {
       return
     }
     const localPath = resolve(tempDir, releaseInfo.name)
-    const remotePath = getUrl(releaseInfo.browser_download_url, mirror)
+    const remotePath = releaseInfo.browser_download_url
     await rmrf(localPath).catch(log.error)
     const { size } = releaseInfo
     this.id = id
