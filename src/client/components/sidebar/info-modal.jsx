@@ -1,13 +1,7 @@
 import {
-  GithubOutlined,
-  GlobalOutlined,
-  HighlightOutlined,
   HomeOutlined,
   UserOutlined,
-  WarningOutlined,
   InfoCircleOutlined,
-  AlignLeftOutlined,
-  BugOutlined,
   HeartOutlined
 } from '@ant-design/icons'
 import { Tabs, Button } from 'antd'
@@ -126,22 +120,14 @@ export default auto(function InfoModal (props) {
     // description,
     devDependencies,
     dependencies,
-    langugeRepo,
     author: {
       name: authorName,
       email,
       url: authorUrl
     },
     homepage,
-    bugs: {
-      url: bugReportLink
-    },
-    releases: releaseLink,
-    privacyNoticeLink,
-    sponsorLink,
-    knownIssuesLink
+    sponsorLink
   } = packInfo
-  const link = releaseLink.replace('/releases', '')
   const { versions } = window.pre
   const deps = {
     ...devDependencies,
@@ -183,42 +169,6 @@ export default auto(function InfoModal (props) {
             <UserOutlined /> <b className='mg1r'>{e('author')} ➾</b>
             <Link to={authorUrl} className='mg1l'>
               {authorName} ({email})
-            </Link>
-          </p>
-          <p className='mg1b'>
-            <GithubOutlined /> <b className='mg1r'>github ➾</b>
-            <Link to={link} className='mg1l'>
-              {link}
-            </Link>
-          </p>
-          <p className='mg1b'>
-            <GlobalOutlined /> <b className='mg1r'>{e('language')} repo ➾</b>
-            <Link to={langugeRepo} className='mg1l'>
-              {langugeRepo}
-            </Link>
-          </p>
-          <p className='mg1b'>
-            <BugOutlined /> <b className='mg1r'>{e('bugReport')} ➾</b>
-            <Link to={bugReportLink} className='mg1l'>
-              {bugReportLink}
-            </Link>
-          </p>
-          <p className='mg1b'>
-            <HighlightOutlined /> <b className='mg1r'>{e('changeLog')} ➾</b>
-            <Link to={releaseLink} className='mg1l'>
-              {releaseLink}
-            </Link>
-          </p>
-          <p className='mg1b'>
-            <AlignLeftOutlined /> <b className='mg1r'>{e('knownIssues')} ➾</b>
-            <Link to={knownIssuesLink} className='mg1l'>
-              {knownIssuesLink}
-            </Link>
-          </p>
-          <p className='mg1b'>
-            <WarningOutlined /> <b className='mg1r'>{e('privacyNotice')} ➾</b>
-            <Link to={privacyNoticeLink} className='mg1l'>
-              {privacyNoticeLink}
             </Link>
           </p>
           <p className='mg1b'>

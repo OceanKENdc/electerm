@@ -2,6 +2,15 @@
  * default setting
  */
 
+import {
+  TRIAL_BASE_URL,
+  TRIAL_MODEL,
+  TRIAL_API_PATH,
+  TRIAL_API_KEY,
+  TRIAL_ROLE,
+  TRIAL_NAME
+} from './ai-trial-config'
+
 export default {
   hotkey: 'Control+2',
   sshReadyTimeout: 50000,
@@ -64,11 +73,12 @@ export default {
   ],
   hideIP: false,
   dataSyncSelected: 'all',
-  nameAI: '',
-  baseURLAI: 'https://api.atlascloud.ai/v1',
-  modelAI: 'deepseek-chat',
-  roleAI: '终端专家,提供不同系统下命令,简要解释用法,用markdown格式',
-  apiPathAI: '/chat/completions',
+  nameAI: TRIAL_NAME,
+  baseURLAI: TRIAL_BASE_URL,
+  modelAI: TRIAL_MODEL,
+  roleAI: TRIAL_ROLE,
+  apiPathAI: TRIAL_API_PATH,
+  apiKeyAI: TRIAL_API_KEY,
   proxyAI: '',
   sessionLogPath: '',
   sshSftpSplitView: false,

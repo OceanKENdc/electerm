@@ -9,12 +9,10 @@ import {
   UnorderedListOutlined
 } from '@ant-design/icons'
 import {
-  aiConfigWikiLink,
   aiChatModeLsKey
 } from '../../common/constants'
 import { getItem, setItem } from '../../common/safe-local-storage.js'
 import { normalizeMode, isAgentMode, layer1ValueOf, layer2ValueOf } from './ai-mode.mjs'
-import HelpIcon from '../common/help-icon'
 import { refsStatic } from '../common/ref'
 import './ai.styl'
 
@@ -160,7 +158,6 @@ export default function AIChat (props) {
               title='Clear AI chat history'
             />
           </Popconfirm>
-          <HelpIcon link={aiConfigWikiLink} />
         </Flex>
       </Flex>
 
