@@ -1,6 +1,6 @@
 {
   "name": "electerm",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "Teleterm - 电信运营商网络运维终端 / SSH / Telnet / 串口客户端",
   "main": "app.js",
   "bin": "npm/electerm",
