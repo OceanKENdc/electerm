@@ -24,10 +24,15 @@ exports.getConfig = async (inited) => {
   // 漂移后直接 db 写回（不走 saveUserConfig，避免循环依赖）。
   const { config: migrated, changed } = migrateDefaults(userConfig)
   if (changed) {
+    // 读完整 db 记录（含 hashedPassword/salt 等 getConfig 已删的字段），
+    // 只覆盖漂移过的字段，避免 REPLACE INTO 丢掉密码保护等敏感字段。
+    const fullRow = await dbAction('data', 'findOne', {
+      _id: userConfigId
+    }) || {}
     await dbAction('data', 'update', {
       _id: userConfigId
     }, {
-      _id: userConfigId,
+      ...fullRow,
       ...migrated
     }, {
       upsert: true
