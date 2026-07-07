@@ -78,11 +78,14 @@ exports.getWindowSizeDep = async () => {
     height: maxHeight
   } = exports.getScreenSize()
   if (!windowSizeLastState || isDev) {
+    // 默认中等尺寸（屏幕工作区 72%）并居中，避免一上来就铺满/全屏
+    const w = Math.round(maxWidth * 0.72)
+    const h = Math.round(maxHeight * 0.72)
     return {
-      width: maxWidth,
-      height: maxHeight,
-      x: 0,
-      y: 0
+      width: w,
+      height: h,
+      x: Math.round((maxWidth - w) / 2),
+      y: Math.round((maxHeight - h) / 2)
     }
   }
   const {

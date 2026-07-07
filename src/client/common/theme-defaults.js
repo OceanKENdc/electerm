@@ -118,3 +118,56 @@ export function defaultThemeLight () {
     uiThemeConfig: defaultThemeLightFunc()
   }
 }
+
+// 3024 Day — 浅色终端主题，配色取自 @electerm/electerm-themes/dist/themes/3024 Day.txt
+const theme3024DayTerminal = () => {
+  return {
+    foreground: '#4a4543',
+    background: '#f7f7f7',
+    cursor: '#4a4543',
+    cursorAccent: '#f7f7f7',
+    selectionBackground: '#a5a2a2',
+    black: '#090300',
+    red: '#db2d20',
+    green: '#01a252',
+    yellow: '#fded02',
+    blue: '#01a0e4',
+    magenta: '#a16a94',
+    cyan: '#b5e4f4',
+    white: '#a5a2a2',
+    brightBlack: '#5c5855',
+    brightRed: '#e8bbd0',
+    brightGreen: '#3a3432',
+    brightYellow: '#4a4543',
+    brightBlue: '#807d7c',
+    brightMagenta: '#d6d5d4',
+    brightCyan: '#cdab53',
+    brightWhite: '#f7f7f7'
+  }
+}
+
+const theme3024DayUI = () => {
+  return parsor(`
+main=#f7f7f7
+main-dark=#cccccc
+main-light=#fefefe
+text=#555
+text-light=#777
+text-dark=#444
+text-disabled=#888
+primary=#08c
+info=#FFD166
+success=#06D6A0
+error=#EF476F
+warn=#E55934
+  `)
+}
+
+export function theme3024Day () {
+  return {
+    id: '3024day',
+    name: '3024 Day',
+    themeConfig: theme3024DayTerminal(),
+    uiThemeConfig: theme3024DayUI()
+  }
+}
