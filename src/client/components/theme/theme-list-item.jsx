@@ -12,7 +12,7 @@ import {
 } from '@ant-design/icons'
 import { Tag, Tooltip, Button, Space } from 'antd'
 import classnames from 'classnames'
-import { defaultTheme } from '../../common/theme-defaults'
+import { defaultTheme, isBuiltInTheme } from '../../common/theme-defaults'
 import highlight from '../common/highlight'
 import isColorDark from '../../common/is-color-dark'
 
@@ -161,7 +161,7 @@ export default function ThemeListItem (props) {
         {renderTag()}{title}
       </div>
       {
-        id === defaultTheme().id || type === 'iterm'
+        isBuiltInTheme(id) || type === 'iterm'
           ? null
           : props.renderDelBtn(item)
       }

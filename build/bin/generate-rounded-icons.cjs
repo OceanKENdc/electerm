@@ -14,6 +14,7 @@
  *
  * 圆角策略：先居中裁切到正方形，再用 SVG 圆角矩形 mask（dest-in）
  * 把四角变成透明。圆角半径默认为边长的 22%（接近 iOS squircle）。
+ * master 只解码一次缓存为 buffer，所有尺寸从同一 buffer 缩放，避免重复磁盘 I/O。
  */
 const sharp = require('sharp')
 const fs = require('fs')
@@ -25,11 +26,17 @@ const SRC = path.join(ROOT, 'docs', 'screenshot', '应用图标.png')
 // 圆角占边长比例（0.22 ≈ iOS app icon 圆角度，"适度大圆角"）
 const RADIUS_RATIO = 0.22
 
-// 目标正方形边长（先裁源图到此尺寸，再做圆角，再缩放）
-const MASTER_SIZE = 1280
-
 // 各产物尺寸
 const PNG_SIZES = [16, 24, 32, 48, 64, 128, 256, 512, 1024]
+
+// 构造圆角矩形 mask（白色圆角矩形，区域外透明）
+function roundedMaskSvg (size, radius) {
+  return Buffer.from(
+    `<svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="${size}" height="${size}" rx="${radius}" ry="${radius}" fill="#ffffff"/>
+    </svg>`
+  )
+}
 
 async function main () {
   const meta = await sharp(SRC).metadata()
@@ -42,103 +49,66 @@ async function main () {
   const size = Math.min(w, h)
   const left = Math.floor((w - size) / 2)
   const top = Math.floor((h - size) / 2)
-
   const radius = Math.round(size * RADIUS_RATIO)
   console.log(`[info] 源图 ${w}x${h} → 裁切 ${size}x${size} (left=${left}, top=${top})，圆角半径 ${radius}px (${(RADIUS_RATIO * 100).toFixed(0)}%)`)
 
-  // 构造圆角矩形 mask（白色圆角矩形，区域外透明）
-  const maskSvg = Buffer.from(
-    `<svg width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">
-      <rect x="0" y="0" width="${size}" height="${size}" rx="${radius}" ry="${radius}" fill="#ffffff"/>
-    </svg>`
-  )
-
-  // 1. 生成圆角 master（正方形，四角透明）
-  const masterDir = path.join(ROOT, 'docs', 'screenshot')
-  const masterPath = path.join(masterDir, 'icon-rounded-master.png')
-  await sharp(SRC)
+  // 生成圆角 master 到 buffer（只解码一次，后续全部复用，不落盘中间产物）
+  const masterBuf = await sharp(SRC)
     .extract({ left, top, width: size, height: size })
     .ensureAlpha()
-    .composite([{ input: maskSvg, blend: 'dest-in' }])
+    .composite([{ input: roundedMaskSvg(size, radius), blend: 'dest-in' }])
     .png()
-    .toFile(masterPath)
-  console.log(`[ok] master → ${path.relative(ROOT, masterPath)}`)
+    .toBuffer()
 
-  // 用 master 作为缩放源（已经是圆角正方形 + 透明四角）
-  const master = sharp(masterPath)
-
-  // 2. build/icons/{N}x{N}.png
   const iconsDir = path.join(ROOT, 'build', 'icons')
-  for (const s of PNG_SIZES) {
-    const out = path.join(iconsDir, `${s}x${s}.png`)
-    await sharp(masterPath)
-      .resize(s, s, { fit: 'fill' })
-      .png()
-      .toFile(out)
-    console.log(`[ok] ${s}x${s} → ${path.relative(ROOT, out)}`)
-  }
-
-  // 3. src/client/assets/images/*
   const assetsDir = path.join(ROOT, 'src', 'client', 'assets', 'images')
 
-  // teleterm-round-128x128.png（窗口图标）
-  await sharp(masterPath).resize(128, 128, { fit: 'fill' }).png()
-    .toFile(path.join(assetsDir, 'teleterm-round-128x128.png'))
+  // 从 master buffer 缩放到指定尺寸并写文件
+  const writeResized = async (target, s) => {
+    await sharp(masterBuf).resize(s, s, { fit: 'fill' }).png().toFile(target)
+  }
+
+  // 1. build/icons/{N}x{N}.png
+  for (const s of PNG_SIZES) {
+    await writeResized(path.join(iconsDir, `${s}x${s}.png`), s)
+    console.log(`[ok] ${s}x${s}`)
+  }
+
+  // 2. src/client/assets/images/*
+  await writeResized(path.join(assetsDir, 'teleterm-round-128x128.png'), 128)
   console.log('[ok] teleterm-round-128x128.png')
-
-  // teleterm.png（主 logo 512）
-  await sharp(masterPath).resize(512, 512, { fit: 'fill' }).png()
-    .toFile(path.join(assetsDir, 'teleterm.png'))
+  await writeResized(path.join(assetsDir, 'teleterm.png'), 512)
   console.log('[ok] teleterm.png')
-
-  // teleterm-tray.png（托盘 16x16）
-  await sharp(masterPath).resize(16, 16, { fit: 'fill' }).png()
-    .toFile(path.join(assetsDir, 'teleterm-tray.png'))
+  await writeResized(path.join(assetsDir, 'teleterm-tray.png'), 16)
   console.log('[ok] teleterm-tray.png')
 
-  // teleterm-watermark.png（600x600，整体 alpha 0.15）
-  // 先做一个 600 的圆角 PNG，再用 gamma 降低不透明度
+  // 3. teleterm-watermark.png：缩放到 600,再把整体 alpha 乘以 0.15
+  //    master 已带圆角 alpha,resize 后保持,故只需降低不透明度,无需再次遮罩
   const watermarkSize = 600
-  const watermarkRadius = Math.round(watermarkSize * RADIUS_RATIO)
-  const watermarkMask = Buffer.from(
-    `<svg width="${watermarkSize}" height="${watermarkSize}" xmlns="http://www.w3.org/2000/svg">
-      <rect x="0" y="0" width="${watermarkSize}" height="${watermarkSize}" rx="${watermarkRadius}" ry="${watermarkRadius}" fill="#ffffff"/>
-    </svg>`
-  )
-  // 用一个半透明白色叠加层把整体压暗到 15% 不透明度
-  // 做法：先 resize 到 600 圆角，再 composite 一层 rgba(0,0,0,0.85) 用 dest-in 反向？
-  // 更简单：用 ensureAlpha 后，通过 modulate 不可控 alpha。
-  // 采用方案：生成 600 圆角 PNG，再用 sharp 的 composite 叠一个全黑 85% 层（source-over 会让原图变暗），
-  // 但那会改变颜色而非透明度。正确做法是用 raw 像素操作把 alpha 通道乘以 0.15。
-  const resizedWatermark = await sharp(masterPath)
+  const watermarkRaw = await sharp(masterBuf)
     .resize(watermarkSize, watermarkSize, { fit: 'fill' })
-    .ensureAlpha()
-    .composite([{ input: watermarkMask, blend: 'dest-in' }])
+    .ensureAlpha() // 保证 raw 输出为 RGBA 4 通道,下面按 channels=4 遍历 alpha
     .raw()
     .toBuffer()
   const channels = 4
-  for (let i = 3; i < resizedWatermark.length; i += channels) {
-    // 把 alpha 通道乘以 0.15（若原本就透明则保持透明）
-    resizedWatermark[i] = Math.round(resizedWatermark[i] * 0.15)
+  for (let i = 3; i < watermarkRaw.length; i += channels) {
+    watermarkRaw[i] = Math.round(watermarkRaw[i] * 0.15)
   }
-  await sharp(resizedWatermark, {
+  await sharp(watermarkRaw, {
     raw: { width: watermarkSize, height: watermarkSize, channels }
   })
     .png()
     .toFile(path.join(assetsDir, 'teleterm-watermark.png'))
   console.log('[ok] teleterm-watermark.png')
 
-  // 4. build/icons/icon.ico（用 png-to-ico，从多尺寸 PNG 生成）
+  // 4. build/icons/icon.ico（png-to-ico,从多尺寸 PNG buffer 生成）
   const { default: pngToIco } = require('png-to-ico')
   const icoSizes = [16, 32, 48, 64, 128, 256]
   const pngBuffers = await Promise.all(
-    icoSizes.map(async (s) => {
-      return sharp(masterPath).resize(s, s, { fit: 'fill' }).png().toBuffer()
-    })
+    icoSizes.map((s) => sharp(masterBuf).resize(s, s, { fit: 'fill' }).png().toBuffer())
   )
   const icoBuffer = await pngToIco(pngBuffers)
-  const icoPath = path.join(iconsDir, 'icon.ico')
-  fs.writeFileSync(icoPath, icoBuffer)
+  fs.writeFileSync(path.join(iconsDir, 'icon.ico'), icoBuffer)
   console.log(`[ok] icon.ico (${icoBuffer.length} bytes, sizes: ${icoSizes.join(',')})`)
 
   console.log('\n[done] 全部图标已重新生成（圆角 22%）')

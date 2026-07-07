@@ -171,3 +171,12 @@ export function theme3024Day () {
     uiThemeConfig: theme3024DayUI()
   }
 }
+
+// 所有内置(不可编辑/删除)主题 — 新增内置主题时只需在此追加,守卫逻辑自动覆盖
+export const builtInThemes = () => [
+  defaultTheme(),
+  defaultThemeLight(),
+  theme3024Day()
+]
+
+export const isBuiltInTheme = (id) => builtInThemes().some(t => t.id === id)

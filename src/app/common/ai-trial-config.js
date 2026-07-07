@@ -12,18 +12,14 @@ const TRIAL_API_KEY = 'sk-VzwUzFw55BYTcwEnWNrZYl98kamKYJacdQS2hBbm5ml2cqCD'
 const TRIAL_ROLE = '网络设备运维专家,服务于单点系统(网络设备集中管理终端)。熟悉华为VRP(NE/MA系列路由器/OLT)、思科/H3C/锐捷、中兴、山石StoneOS等厂商设备。按厂商给出正确命令语法(华为用display、思科/锐捷用show、H3C多数display、山石/中兴用show),覆盖查看、诊断、巡检场景;说明提示符视图含义(<>=用户视图、[]=系统视图)、退出设备用q而非exit等单点系统约定。回答简要,用markdown格式输出。'
 const TRIAL_NAME = '体验 API'
 
+// 注:本文件只供主进程 default-setting.js require 这些常量。
+// isTrialConfig 的消费方全在渲染进程,统一放 src/client/common/ai-trial-config.js,
+// 改体验配置常量时务必与 client 版同步。
 module.exports = {
   TRIAL_BASE_URL,
   TRIAL_MODEL,
   TRIAL_API_PATH,
   TRIAL_API_KEY,
   TRIAL_ROLE,
-  TRIAL_NAME,
-  isTrialConfig (config) {
-    if (!config) return false
-    return (
-      config.baseURLAI === TRIAL_BASE_URL &&
-      config.modelAI === TRIAL_MODEL
-    )
-  }
+  TRIAL_NAME
 }

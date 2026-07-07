@@ -75,17 +75,20 @@ exports.getWindowSizeDep = async () => {
   const windowPosLastState = await lastStateManager.get('windowPos')
   const {
     width: maxWidth,
-    height: maxHeight
+    height: maxHeight,
+    x: areaX,
+    y: areaY
   } = exports.getScreenSize()
   if (!windowSizeLastState || isDev) {
-    // 默认中等尺寸（屏幕工作区 72%）并居中，避免一上来就铺满/全屏
+    // 默认中等尺寸（屏幕工作区 72%）并在工作区内居中。
+    // x/y 须叠加 workArea 原点偏移,否则任务栏在左/顶部或多屏时窗口会偏离工作区中心。
     const w = Math.round(maxWidth * 0.72)
     const h = Math.round(maxHeight * 0.72)
     return {
       width: w,
       height: h,
-      x: Math.round((maxWidth - w) / 2),
-      y: Math.round((maxHeight - h) / 2)
+      x: areaX + Math.round((maxWidth - w) / 2),
+      y: areaY + Math.round((maxHeight - h) / 2)
     }
   }
   const {

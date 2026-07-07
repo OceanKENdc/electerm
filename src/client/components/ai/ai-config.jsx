@@ -36,7 +36,6 @@ export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig })
   const [form] = Form.useForm()
   const [testing, setTesting] = useState(false)
   const [customMode, setCustomMode] = useState(() => !isTrialConfig(initialValues))
-  const baseURLAI = Form.useWatch('baseURLAI', form)
 
   useEffect(() => {
     if (initialValues) {
@@ -55,7 +54,18 @@ export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig })
 
   const handleTest = async () => {
     try {
-      const values = await form.validateFields()
+      // trial 视图下 <Form> 未渲染、Field 未注册,validateFields 返回空对象,
+      // 故体验模式直接用内置 trial 常量测试,自定义模式才走表单校验取值
+      const values = customMode
+        ? await form.validateFields()
+        : {
+            modelAI: TRIAL_MODEL,
+            roleAI: TRIAL_ROLE,
+            baseURLAI: TRIAL_BASE_URL,
+            apiPathAI: TRIAL_API_PATH,
+            apiKeyAI: TRIAL_API_KEY,
+            proxyAI: ''
+          }
       setTesting(true)
       const res = await window.pre.runGlobalAsync(
         'AIchat',
@@ -87,10 +97,8 @@ export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig })
   function handleSelectHistory (item) {
     if (item && typeof item === 'object') {
       form.setFieldsValue(item)
-      // 历史项不是体验配置时,自动切到自定义模式
-      if (!isTrialConfig(item)) {
-        setCustomMode(true)
-      }
+      // 按历史项是否为体验配置同步模式:体验项→trial 视图,自定义项→自定义表单
+      setCustomMode(!isTrialConfig(item))
     }
   }
 
@@ -124,7 +132,7 @@ export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig })
     })
   }
 
-  function handleSwitchToTrial () {
+  async function handleSwitchToTrial () {
     const trialValues = {
       nameAI: TRIAL_NAME,
       baseURLAI: TRIAL_BASE_URL,
@@ -136,8 +144,8 @@ export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig })
     }
     setCustomMode(false)
     form.setFieldsValue(trialValues)
-    // 直接保存体验配置到 store
-    onSubmit(trialValues)
+    // 走 handleSubmit:保存到 store 并写入历史,后续可从历史恢复自定义配置
+    await handleSubmit(trialValues)
   }
 
   if (!showAIConfig) {
@@ -163,9 +171,14 @@ export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig })
                 <strong>提示词：</strong>{TRIAL_ROLE}
               </div>
             </div>
-            <Button type='primary' onClick={handleSwitchToCustom}>
-              切换为自定义配置
-            </Button>
+            <Space className='mg1y'>
+              <Button type='primary' onClick={handleSwitchToCustom}>
+                切换为自定义配置
+              </Button>
+              <Button loading={testing} onClick={handleTest}>
+                {e('testConnection')}
+              </Button>
+            </Space>
           </div>
           )
         : (

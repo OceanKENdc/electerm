@@ -1,8 +1,7 @@
 import {
   HomeOutlined,
   UserOutlined,
-  InfoCircleOutlined,
-  HeartOutlined
+  InfoCircleOutlined
 } from '@ant-design/icons'
 import { Tabs, Button } from 'antd'
 import Modal from '../common/modal'
@@ -116,7 +115,6 @@ export default auto(function InfoModal (props) {
     return null
   }
   const {
-    name,
     // description,
     devDependencies,
     dependencies,
@@ -125,8 +123,7 @@ export default auto(function InfoModal (props) {
       email,
       url: authorUrl
     },
-    homepage,
-    sponsorLink
+    homepage
   } = packInfo
   const { versions } = window.pre
   const deps = {

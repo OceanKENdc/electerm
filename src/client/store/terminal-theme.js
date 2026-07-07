@@ -56,13 +56,11 @@ export default Store => {
   Store.prototype.fixThemes = function (themes) {
     return themes.map(t => {
       const d1 = defaultTheme()
-      const d2 = defaultThemeLight()
-      const isDefaultTheme = t.id === d1.id
-      const isDefaultThemeLight = t.id === d2.id
-      if (isDefaultTheme) {
-        Object.assign(t, d1)
-      } else if (isDefaultThemeLight) {
-        Object.assign(t, d2)
+      // 内置主题(default/defaultLight/3024day)一律用代码内置定义覆盖,保证升级后配色刷新
+      const builtIn = [d1, defaultThemeLight(), theme3024Day()]
+      const def = builtIn.find(d => d.id === t.id)
+      if (def) {
+        Object.assign(t, def)
       } else if (!t.uiThemeConfig) {
         t.uiThemeConfig = d1.uiThemeConfig
       }
