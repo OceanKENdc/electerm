@@ -49,7 +49,7 @@ ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/" \
 ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/" \
   ./node_modules/.bin/electron-builder \
     --win nsis --publish never \
-    --config.win.signAndEditExecutable=false
+    --config.win.forceCodeSigning=false
 
 # ---- 3. verify artifact ----
 [ -f "$DIST_FILE" ] || { echo "[publish] ERROR: artifact missing: $DIST_FILE"; exit 1; }
