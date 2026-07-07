@@ -107,6 +107,7 @@ dist
 # custom
 /temp/
 /dist/
+/dist3/
 /work/
 /version
 /*.txt
