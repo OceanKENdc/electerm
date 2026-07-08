@@ -90,6 +90,20 @@ function migrateDefaults (userConfig) {
     patched.defaultsMigrated = true
   }
 
+  // 3. 给漂移后的用户补上 aiMode 标记（新增 UI 模式字段，老用户 db 里没有）
+  //    - 漂移了 AI（= 内置默认）→ aiMode='trial'
+  //    - 用户自定义过 AI（userHasOwnKey 且没漂移）→ aiMode='custom'
+  //    - 全新用户/已是新默认但没标记 → 不打 aiMode，让 config-default 的默认值 'trial' 生效
+  if (!patched.aiMode) {
+    if (userHasOwnKey) {
+      patched.aiMode = 'custom'
+      changed = true // 补标记也需要写回 db
+    } else if (changed) {
+      // AI 被漂移到内置默认 → trial
+      patched.aiMode = 'trial'
+    }
+  }
+
   return { userConfig: patched, changed }
 }
 

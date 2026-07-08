@@ -133,8 +133,9 @@ describe('migrateDefaults', () => {
     assert.equal(userConfig.defaultsMigrated, undefined)
   })
 
-  it('已是新默认值（无标记位）→ 漂移写标记，但不改值', () => {
-    // 模拟全新用户从没漂移过，但 db 里恰好已是新默认值（少见，但要正确处理）
+  it('已是新默认值（无标记位, apiKeyAI=TRIAL 即非空）→ userHasOwnKey 补 aiMode=custom', () => {
+    // apiKeyAI 等于 TRIAL 值(非空) → userHasOwnKey=true → AI 不漂移
+    // 但需补 aiMode='custom' 标记 → changed=true(需写回 db)
     const input = {
       theme: NEW_THEME,
       nameAI: NEW_DEFAULTS.nameAI,
@@ -145,10 +146,12 @@ describe('migrateDefaults', () => {
       apiKeyAI: NEW_DEFAULTS.apiKeyAI
     }
     const { userConfig, changed } = migrateDefaults(input)
-    // 值都已是新的，但 defaultsMigrated 不在 → 各分支都不命中 → changed=false
-    // 这种情况下不打标记也无妨，因为值已经是新默认
-    assert.equal(changed, false)
+    // apiKeyAI 非空 → userHasOwnKey=true → 整套 AI 视为已自定义 → 不漂移 AI 字段
+    // 但需补 aiMode='custom' 标记 → changed=true
+    assert.equal(changed, true)
+    assert.equal(userConfig.aiMode, 'custom')
     assert.equal(userConfig.theme, NEW_THEME)
+    assert.equal(userConfig.baseURLAI, NEW_DEFAULTS.baseURLAI) // AI 字段值不变
   })
 
   it('LEGACY_DEFAULTS 快照值正确（防回归）', () => {

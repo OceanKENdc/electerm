@@ -11,6 +11,7 @@ module.exports = exports.default = {
   zoom: 1,
   debug: false,
   theme: '3024day',
+  aiMode: 'trial', // 'trial' 内置体验 API | 'custom' 用户自定义配置
   syncSetting: {
     lastUpdateTime: Date.now(),
     autoSync: false,

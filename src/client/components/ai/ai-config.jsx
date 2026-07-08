@@ -6,7 +6,7 @@ import {
   Alert,
   Space
 } from 'antd'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo, useRef } from 'react'
 import AiCache from './ai-cache'
 import Password from '../common/password'
 import AiHistory, { addHistoryItem } from './ai-history'
@@ -35,20 +35,37 @@ const proxyOptions = [
 export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig }) {
   const [form] = Form.useForm()
   const [testing, setTesting] = useState(false)
-  const [customMode, setCustomMode] = useState(() => !isTrialConfig(initialValues))
 
+  // 显式模式标记优先；老数据无 aiMode 时用 isTrialConfig 兜底推断一次
+  const aiMode = initialValues?.aiMode
+  const isCustom = aiMode
+    ? aiMode === 'custom'
+    : !isTrialConfig(initialValues)
+  const [customMode, setCustomMode] = useState(isCustom)
+
+  // 跟踪本次会话是否刚切换了模式，避免 useEffect 用旧 initialValues 覆盖
+  const modeSwitchedRef = useRef(false)
+
+  // initialValues 稳定化：只在内容真的变化时才 setFieldsValue
+  const stableInit = useMemo(
+    () => initialValues,
+    // stableInit 只在 initialValues 内容变化时才更新
+    [JSON.stringify(initialValues)]
+  )
   useEffect(() => {
-    if (initialValues) {
-      form.setFieldsValue(initialValues)
+    if (stableInit && !modeSwitchedRef.current) {
+      form.setFieldsValue(stableInit)
     }
-  }, [initialValues])
+    modeSwitchedRef.current = false
+  }, [stableInit, form])
 
   function filter () {
     return true
   }
 
   const handleSubmit = async (values) => {
-    onSubmit(values)
+    // 显式写入模式标记，保存后持久化到 db，重开必正确显示对应视图
+    onSubmit({ ...values, aiMode: customMode ? 'custom' : 'trial' })
     addHistoryItem(STORAGE_KEY_CONFIG, values, EVENT_NAME_CONFIG)
   }
 
@@ -97,8 +114,12 @@ export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig })
   function handleSelectHistory (item) {
     if (item && typeof item === 'object') {
       form.setFieldsValue(item)
-      // 按历史项是否为体验配置同步模式:体验项→trial 视图,自定义项→自定义表单
-      setCustomMode(!isTrialConfig(item))
+      // 历史项的 aiMode 优先；无 aiMode 时按值推断
+      const histMode = item.aiMode
+        ? item.aiMode === 'custom'
+        : !isTrialConfig(item)
+      setCustomMode(histMode)
+      modeSwitchedRef.current = true
     }
   }
 
@@ -120,16 +141,20 @@ export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig })
 
   function handleSwitchToCustom () {
     setCustomMode(true)
-    // 清空体验值,让用户填自己的
-    form.setFieldsValue({
-      nameAI: '',
-      baseURLAI: '',
-      modelAI: '',
-      apiPathAI: '/chat/completions',
-      apiKeyAI: '',
-      roleAI: '',
-      proxyAI: ''
-    })
+    modeSwitchedRef.current = true
+    // Form 尚未渲染(之前是 trial 视图没有 Form),需等下一帧
+    setTimeout(() => {
+      form.resetFields()
+      form.setFieldsValue({
+        nameAI: '',
+        baseURLAI: '',
+        modelAI: '',
+        apiPathAI: '/chat/completions',
+        apiKeyAI: '',
+        roleAI: '',
+        proxyAI: ''
+      })
+    }, 0)
   }
 
   async function handleSwitchToTrial () {
@@ -143,6 +168,7 @@ export default function AIConfigForm ({ initialValues, onSubmit, showAIConfig })
       proxyAI: ''
     }
     setCustomMode(false)
+    modeSwitchedRef.current = true
     form.setFieldsValue(trialValues)
     // 走 handleSubmit:保存到 store 并写入历史,后续可从历史恢复自定义配置
     await handleSubmit(trialValues)
