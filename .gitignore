@@ -124,4 +124,6 @@ ftp-root
 /dist-loong64
 /work-loong64
 /.claude
-/AGENTS.mddist-v2/
+/AGENTS.md
+# 所有 dist 变体目录(dist-v2, dist-rebuild, dist3 等)
+/dist-[a-zA-Z0-9]*/
