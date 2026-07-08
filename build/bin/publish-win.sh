@@ -1,26 +1,19 @@
 #!/usr/bin/env bash
 # Electerm (netops fork) — one-shot Windows NSIS build + publish via self-hosted HTTP API.
 #
-# Upload goes to your Django endpoint (POST /api/release-upload/), NOT ssh/scp.
-# Server side: a Django view that writes the file into the web root, plus nginx
-# `client_max_body_size` raised for the exe.
-#
 # Usage:
-#   PUBLISH_TOKEN=把密钥放这里  npm run pw
-#   # optional: PUBLISH_BASE_URL=https://itoolcenter.cn
-#   # or:  source ~/.electerm-publish.env && npm run pw   (env file, do NOT commit it)
+#   source ~/.electerm-publish.env && npm run pw
 #
-# 打包产物固定输出到 dist/ 目录:
+# 打包产物固定在 dist/ 目录:
 #   dist/Teleterm-{version}-win-x64-installer.exe  ← 安装包
 #   dist/release-meta/                             ← version.html + release.json
 #
-# Atomic upload order (DO NOT reorder):
-#   1. exe   (big, slow; version.html/json still old -> clients see nothing)
-#   2. json  (points to new exe; version.html still old -> clients don't trigger)
-#   3. version.html (server does ns.replace -> clients instantly see new version)
+# 如果 dist/ 被锁(Windows 常见: app.asar 被某进程占用):
+#   自动改用 dist-output/ 输出,打包完成后把 exe + 元数据拷回 dist/。
+#   用户始终从 dist/ 拿产物,路径固定不变。
 set -euo pipefail
 
-# ---- locate repo root (this script lives in build/bin) ----
+# ---- locate repo root ----
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 cd "$SCRIPT_DIR/../.."
 
@@ -31,17 +24,15 @@ UPLOAD_URL="${PUBLISH_BASE_URL%/}/api/release-upload"
 
 echo "[publish] base=$PUBLISH_BASE_URL endpoint=$UPLOAD_URL"
 
-# ---- 1. read version (single source of truth for the whole run) ----
+# ---- 1. read version ----
 VERSION="$(node -e 'console.log(require("./package.json").version)')"
 FILE_NAME="Teleterm-${VERSION}-win-x64-installer.exe"
-DIST_DIR="dist"
-DIST_FILE="${DIST_DIR}/${FILE_NAME}"
 echo "[publish] version=$VERSION file=$FILE_NAME"
 
-# ---- 2. clean: kill running app + remove all previous build artifacts ----
+# ---- 2. clean ----
 echo "[publish] step 0/5 clean previous build artifacts..."
 
-# 2a. Kill running Teleterm processes (they lock dist/win-unpacked/resources/app.asar)
+# 2a. Kill running Teleterm processes (they lock app.asar)
 if tasklist 2>/dev/null | grep -qi "Teleterm"; then
   echo "[publish]   killing running Teleterm processes..."
   taskkill //F //IM Teleterm.exe 2>/dev/null || true
@@ -49,7 +40,7 @@ if tasklist 2>/dev/null | grep -qi "Teleterm"; then
 fi
 
 # 2b. Remove all dist-* leftover directories from previous runs
-for dir in dist-v2 dist-rebuild dist3 dist-loong64 dist-fix dist-clean; do
+for dir in dist-output dist-v2 dist-rebuild dist3 dist-loong64 dist-fix dist-clean; do
   if [ -d "$dir" ]; then
     echo "[publish]   removing leftover $dir/..."
     rm -rf "$dir" 2>/dev/null || true
@@ -59,39 +50,45 @@ done
 # 2c. Remove root electron-builder.json copy (prepare-electron-build.js creates it each time)
 rm -f electron-builder.json 2>/dev/null
 
-# 2d. Clean the main dist/ directory
-#     electron-builder requires a clean dist/ to write into.
-#     On Windows, dist/win-unpacked/resources/app.asar may still be locked
-#     by a lingering process even after taskkill. If rm -rf fails,
-#     rename the locked dist/ to dist-locked-{timestamp} and create a fresh one.
-if [ -d "$DIST_DIR" ]; then
-  echo "[publish]   removing $DIST_DIR/..."
-  if rm -rf "$DIST_DIR" 2>/dev/null; then
-    echo "[publish]   $DIST_DIR/ removed."
+# 2d. Try to clean the main dist/ directory
+#     On Windows, dist/win-unpacked/resources/app.asar may be locked by a
+#     lingering process (explorer preview, search indexer, antivirus, etc.)
+#     even after taskkill. Strategy:
+#       1. rm -rf dist/          → if works, great
+#       2. mv dist dist-locked-*  → if works, great (old dir saved for later manual cleanup)
+#       3. give up on dist/ → use dist-output/ as fallback
+USE_FALLBACK_OUTPUT=false
+if [ -d "dist" ]; then
+  echo "[publish]   removing dist/..."
+  if rm -rf dist 2>/dev/null && [ ! -d "dist" ]; then
+    echo "[publish]   dist/ removed."
+  elif mv dist "dist-locked-$(date +%Y%m%d%H%M%S)" 2>/dev/null; then
+    echo "[publish]   dist/ had locked files, moved to dist-locked-*/"
   else
-    # rm failed — some file inside dist/ is locked
-    TIMESTAMP="$(date +%Y%m%d%H%M%S)"
-    LOCKED_DIR="dist-locked-${TIMESTAMP}"
-    echo "[publish]   WARN: $DIST_DIR/ has locked files, renaming to $LOCKED_DIR/"
-    mv "$DIST_DIR" "$LOCKED_DIR" 2>/dev/null || {
-      echo "[publish]   ERROR: cannot rename $DIST_DIR/ either. Close all apps that may lock it and retry."
-      exit 1
-    }
-    echo "[publish]   locked dir saved as $LOCKED_DIR/ (safe to delete later when unlocked)"
+    echo "[publish]   WARN: dist/ is locked and cannot be moved. Using dist-output/ as fallback."
+    USE_FALLBACK_OUTPUT=true
+    # Clean whatever we can inside dist/ (exe, meta, etc. — not the locked win-unpacked)
+    rm -rf dist/latest dist/v* dist/release-meta dist/*.exe dist/*.blockmap dist/*.yml 2>/dev/null || true
   fi
 fi
 
 echo "[publish]   clean done."
 
-# ---- 3. build (reuse the known-good pipeline) ----
+# ---- 3. build ----
 echo "[publish] step 1/5 build..."
 npm run b
 npm run pb
 
-# electron-builder.json 的 win/mac/linux publish.channel 是 "${env.WORKFLOW_NAME}";
-# 即便带 --publish never,electron-builder 在构建期仍会展开该占位符,未定义则报
-# "cannot expand pattern ${env.WORKFLOW_NAME}: env WORKFLOW_NAME is not defined"。
-# 本地/手动发布一律取 latest(与 GitHub provider 默认 channel 一致)。
+# Decide output directory: prefer dist/, fall back to dist-output/
+if [ "$USE_FALLBACK_OUTPUT" = true ]; then
+  # Temporarily change output in the root electron-builder.json
+  sed -i 's/"output": "dist"/"output": "dist-output"/' electron-builder.json
+  BUILD_DIR="dist-output"
+  echo "[publish]   output → dist-output/ (dist/ was locked)"
+else
+  BUILD_DIR="dist"
+fi
+
 export WORKFLOW_NAME="${WORKFLOW_NAME:-latest}"
 ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/" \
 ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder-binaries/" \
@@ -99,23 +96,36 @@ ELECTRON_BUILDER_BINARIES_MIRROR="https://npmmirror.com/mirrors/electron-builder
     --win nsis --publish never \
     --config.win.forceCodeSigning=false
 
+# Restore electron-builder.json if we changed it
+if [ "$USE_FALLBACK_OUTPUT" = true ]; then
+  sed -i 's/"output": "dist-output"/"output": "dist"/' electron-builder.json
+fi
+
+# If we built to dist-output/, copy the exe and meta back to dist/ for consistent path
+if [ "$USE_FALLBACK_OUTPUT" = true ]; then
+  mkdir -p dist
+  cp "dist-output/${FILE_NAME}" "dist/" 2>/dev/null || true
+  BUILD_DIR="dist"  # metadata generation reads from dist/
+fi
+
 # ---- 4. verify artifact ----
+DIST_FILE="dist/${FILE_NAME}"
 [ -f "$DIST_FILE" ] || { echo "[publish] ERROR: artifact missing: $DIST_FILE"; exit 1; }
 SIZE=$(stat -c%s "$DIST_FILE" 2>/dev/null || stat -f%z "$DIST_FILE")
 echo "[publish] built $SIZE bytes -> $DIST_FILE"
 
-# ---- 5. generate version.html + release.json ----
+# ---- 5. generate metadata ----
 echo "[publish] step 2/5 gen metadata..."
 node build/bin/gen-release-meta.js \
   --base-url "$PUBLISH_BASE_URL" \
-  --out-dir "${DIST_DIR}/release-meta"
+  --out-dir "dist/release-meta"
 
-META_DIR="${DIST_DIR}/release-meta"
+META_DIR="dist/release-meta"
 [ -f "$META_DIR/version.html" ] && [ -f "$META_DIR/electerm-github-release.json" ] || {
   echo "[publish] ERROR: metadata not generated"; exit 1
 }
 
-# ---- 6. upload via HTTP (atomic order: exe -> json -> version) ----
+# ---- 6. upload (atomic order: exe -> json -> version) ----
 echo "[publish] step 3/5 upload exe..."
 curl -fsS -X POST "$UPLOAD_URL" \
   -H "Authorization: Bearer $PUBLISH_TOKEN" \
