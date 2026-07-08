@@ -10,12 +10,14 @@
 #   # optional: PUBLISH_BASE_URL=https://itoolcenter.cn
 #   # or:  source ~/.electerm-publish.env && npm run pw   (env file, do NOT commit it)
 #
+# 打包产物固定输出到 dist/ 目录:
+#   dist/Teleterm-{version}-win-x64-installer.exe  ← 安装包
+#   dist/release-meta/                             ← version.html + release.json
+#
 # Atomic upload order (DO NOT reorder):
 #   1. exe   (big, slow; version.html/json still old -> clients see nothing)
 #   2. json  (points to new exe; version.html still old -> clients don't trigger)
 #   3. version.html (server does ns.replace -> clients instantly see new version)
-# curl -f makes any 4xx/5xx exit non-zero; with `set -e` the run aborts before
-# the version.html commit if exe/json failed — i.e. clients never see a half release.
 set -euo pipefail
 
 # ---- locate repo root (this script lives in build/bin) ----
@@ -43,28 +45,40 @@ echo "[publish] step 0/5 clean previous build artifacts..."
 if tasklist 2>/dev/null | grep -qi "Teleterm"; then
   echo "[publish]   killing running Teleterm processes..."
   taskkill //F //IM Teleterm.exe 2>/dev/null || true
-  sleep 2
+  sleep 3
 fi
 
-# 2b. Remove all known output directories (dist, dist-v2, dist-rebuild, dist3, dist-loong64, etc.)
-#     and work/ (intermediate build output).
-#     The root electron-builder.json always points to "dist"; any dist-* leftovers
-#     from previous runs (where we temporarily changed output) are also cleaned.
-for dir in dist dist-v2 dist-rebuild dist3 dist-loong64; do
+# 2b. Remove all dist-* leftover directories from previous runs
+for dir in dist-v2 dist-rebuild dist3 dist-loong64 dist-fix dist-clean; do
   if [ -d "$dir" ]; then
-    echo "[publish]   removing $dir/..."
-    rm -rf "$dir" || {
-      # Windows: if rm fails (file locked), try one more time after a short wait
-      echo "[publish]   WARN: could not remove $dir/ (may be locked), retrying..."
-      sleep 3
-      rm -rf "$dir" || echo "[publish]   WARN: $dir/ still locked, continuing anyway"
-    }
+    echo "[publish]   removing leftover $dir/..."
+    rm -rf "$dir" 2>/dev/null || true
   fi
 done
 
-# 2c. Remove root electron-builder.json copy (prepare-electron-build.js creates it)
-if [ -f electron-builder.json ]; then
-  rm -f electron-builder.json
+# 2c. Remove root electron-builder.json copy (prepare-electron-build.js creates it each time)
+rm -f electron-builder.json 2>/dev/null
+
+# 2d. Clean the main dist/ directory
+#     electron-builder requires a clean dist/ to write into.
+#     On Windows, dist/win-unpacked/resources/app.asar may still be locked
+#     by a lingering process even after taskkill. If rm -rf fails,
+#     rename the locked dist/ to dist-locked-{timestamp} and create a fresh one.
+if [ -d "$DIST_DIR" ]; then
+  echo "[publish]   removing $DIST_DIR/..."
+  if rm -rf "$DIST_DIR" 2>/dev/null; then
+    echo "[publish]   $DIST_DIR/ removed."
+  else
+    # rm failed — some file inside dist/ is locked
+    TIMESTAMP="$(date +%Y%m%d%H%M%S)"
+    LOCKED_DIR="dist-locked-${TIMESTAMP}"
+    echo "[publish]   WARN: $DIST_DIR/ has locked files, renaming to $LOCKED_DIR/"
+    mv "$DIST_DIR" "$LOCKED_DIR" 2>/dev/null || {
+      echo "[publish]   ERROR: cannot rename $DIST_DIR/ either. Close all apps that may lock it and retry."
+      exit 1
+    }
+    echo "[publish]   locked dir saved as $LOCKED_DIR/ (safe to delete later when unlocked)"
+  fi
 fi
 
 echo "[publish]   clean done."
@@ -122,4 +136,5 @@ curl -fsS -X POST "$UPLOAD_URL" \
   -F "file=@${META_DIR}/version.html"
 
 echo "[publish] DONE"
+echo "[publish] artifact: $DIST_FILE"
 echo "[publish] verify: curl -s $PUBLISH_BASE_URL/version.html"
