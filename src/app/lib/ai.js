@@ -45,6 +45,29 @@ exports.stopStream = (sessionId) => {
   return { stopped: true }
 }
 
+// 提取 axios 错误的详细信息:优先返回上游响应体里的错误文案,
+// 让"测试连接"等场景能看到中转站返回的具体原因(如 503 时的真实报错),
+// 而不是只显示 axios 通用文案 "Request failed with status code N"。
+function formatAIError (e) {
+  const status = e?.response?.status
+  const data = e?.response?.data
+  let detail = ''
+  if (typeof data === 'string') {
+    detail = data
+  } else if (data && typeof data === 'object') {
+    const msg = data.error?.message || data.message || data.error
+    detail = typeof msg === 'string' ? msg : (msg ? JSON.stringify(msg) : JSON.stringify(data))
+  }
+  if (detail && detail.length > 500) {
+    detail = detail.slice(0, 500) + '...'
+  }
+  const base = status ? `HTTP ${status}` : (e?.message || 'Unknown error')
+  return {
+    error: detail ? `${base} - ${detail}` : base,
+    status
+  }
+}
+
 const createAIClient = (baseURL, apiKey, proxy) => {
   const config = {
     baseURL,
@@ -97,7 +120,8 @@ exports.AIchatWithTools = async (messages, model, baseURL, path, apiKey, proxy, 
     }
   } catch (e) {
     log.error('AI chat with tools error', e)
-    return { error: e.message }
+    const { error } = formatAIError(e)
+    return { error }
   }
 }
 
@@ -188,9 +212,11 @@ exports.AIchat = async (
   } catch (e) {
     log.error('AI chat error')
     log.error(e)
+    const { error, status } = formatAIError(e)
     return {
-      error: e.message,
-      stack: e.stack
+      error,
+      status,
+      stack: process.env.NODE_ENV === 'development' ? e.stack : undefined
     }
   }
 }
@@ -281,3 +307,6 @@ function processStream (sessionId, sessionData) {
     sessionData.completed = true
   })
 }
+
+// Exported for unit testing
+exports.extractThinkTags = extractThinkTags

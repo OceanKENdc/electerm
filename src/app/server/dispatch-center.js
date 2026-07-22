@@ -42,6 +42,9 @@ function verify (req) {
   }
 }
 
+// Exported for unit testing (token + origin + auth gating)
+exports.verify = verify
+
 const initWs = function (app) {
   // upgrade
   app.ws('/upgrade/:id', (ws, req) => {

@@ -1,0 +1,53 @@
+# 独立的质量门禁 workflow：lint + 单元测试（不依赖 E2E）
+# 在 PR 和推送到任意分支时触发，跨平台运行（Linux/macOS/Windows）
+
+name: ci-quality
+
+on:
+  push:
+    branches: [ build, test, dev, master ]
+  pull_request:
+    branches: [ dev, master, build ]
+
+jobs:
+  lint:
+    name: Lint (standard)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: 'npm'
+      - run: npm config set legacy-peer-deps true
+      - run: npm ci || npm i
+      - name: Run standard lint
+        run: npm run lint
+
+  unit-test:
+    name: Unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15-intel, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: 'npm'
+      - run: npm config set legacy-peer-deps true
+      - run: npm ci || npm i
+
+      - name: Run unit-ci tests
+        run: npm run test-unit-ci
+
+      - name: Run unit tests (test/unit/)
+        run: node --test test/unit/*.spec.js test/unit/*.spec.mjs
+
+      - name: Run netops unit tests
+        run: node --test test/unit/*.spec.mjs
+        continue-on-error: true

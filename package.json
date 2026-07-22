@@ -1,6 +1,6 @@
 {
   "name": "electerm",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "Teleterm - 电信运营商网络运维终端 / SSH / Telnet / 串口客户端",
   "main": "app.js",
   "bin": "npm/electerm",
@@ -58,6 +58,7 @@
     "@fontsource/maple-mono": "^5.2.5",
     "@novnc/novnc": "1.4.0",
     "@types/node": "22.9.3",
+    "@playwright/test": "^1.61.0",
     "@vitejs/plugin-react": "^5.2.0",
     "@xterm/addon-attach": "0.11.0",
     "@xterm/addon-canvas": "0.7.0",
@@ -83,7 +84,6 @@
     "lodash-es": "^4.17.21",
     "manate": "2.0.3",
     "morgan": "1.10.1",
-    "multer": "^2.1.1",
     "png-to-ico": "^3.0.1",
     "pug": "3.0.3",
     "react": "19.2.1",
@@ -95,7 +95,7 @@
     "spice-client": "1.1.2",
     "standard": "^17.1.2",
     "stylus": "^0.64.0",
-    "vite": "^8.0.8"
+    "vite": "^8.0.16"
   },
   "dependencies": {
     "@electerm/electerm-locales": "2.2.14",
@@ -103,8 +103,6 @@
     "@electerm/ftp-srv": "1.0.5",
     "@electerm/nedb": "2.0.0",
     "@electerm/ssh2": "1.19.0",
-    "@playwright/test": "^1.61.0",
-    "@xterm/headless": "^5.5.0",
     "axios": "1.17.0",
     "basic-ftp": "6.0.1",
     "commander": "12.1.0",
@@ -120,6 +118,7 @@
     "iconv-lite": "^0.7.2",
     "json-deep-copy": "1.3.1",
     "jsonwebtoken": "^9.0.1",
+    "multer": "^2.2.0",
     "nanoid": "3.3.8",
     "node-bash": "5.0.1",
     "node-forge": "1.4.0",
@@ -132,9 +131,14 @@
     "socksv5-server": "^1.0.2",
     "ssh-config-loader": "1.1.2",
     "ssh2-scp": "3.1.0",
-    "tar": "7.5.12",
+    "tar": "^7.5.20",
     "trzsz2": "1.2.0",
     "zmodem2": "1.3.0"
+  },
+  "overrides": {
+    "form-data": "^4.0.6",
+    "js-yaml": "^4.1.0",
+    "qs": "^6.15.1"
   },
   "files": [
     "npm",

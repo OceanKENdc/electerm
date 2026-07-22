@@ -13,8 +13,30 @@ const { createProxyAgent } = require('../lib/proxy-agent')
 const { openFile, rmrf } = fsExport
 const log = require('../common/log')
 const globalState = require('./global-state')
+const compare = require('../common/version-compare')
 
 rp.defaults.proxy = false
+
+// Legal semantic version: optional v prefix + x.y.z. Used to filter out proxy
+// interception pages / empty content / malformed tag_name values.
+const VERSION_RE = /^v?\d+\.\d+\.\d+$/
+
+function isValidVersion (s) {
+  return typeof s === 'string' && VERSION_RE.test(s.trim())
+}
+
+// Decide whether to proceed with the download. Returns true only when the
+// remote version is strictly newer than the local one. If either version is
+// invalid we conservatively fall through to download (preserves the original
+// best-effort behavior instead of silently blocking upgrades).
+function shouldDownload (localVersion, remoteVersion) {
+  if (!isValidVersion(remoteVersion) || !isValidVersion(localVersion)) {
+    return true
+  }
+  const remote = remoteVersion.trim().replace(/^v/, '')
+  const local = String(localVersion).trim().replace(/^v/, '')
+  return compare(remote, local) > 0
+}
 
 function getReleaseInfo (
   filter, releaseInfoUrl, agent
@@ -28,10 +50,14 @@ function getReleaseInfo (
   }
   return rp(conf)
     .then((res) => {
-      return res.data
-        .release
-        .assets
-        .filter(filter)[0]
+      const release = res.data && res.data.release
+      if (!release) {
+        return undefined
+      }
+      // Attach the matched asset so callers can read both tag_name (for
+      // version comparison) and the browser_download_url / size.
+      const asset = (release.assets || []).filter(filter)[0]
+      return asset ? { release, asset } : undefined
     })
 }
 
@@ -63,20 +89,36 @@ class Upgrade {
     //   }
     // }
     const releaseInfo = await getReleaseInfo(filter, releaseInfoUrl, agent)
-      .catch(this.onError)
+      .catch(err => this.onError(err, id, ws))
     if (!releaseInfo) {
       return
     }
-    const localPath = resolve(tempDir, releaseInfo.name)
-    const remotePath = releaseInfo.browser_download_url
+    const { release, asset } = releaseInfo
+    // Version gate: never download when the remote release is not strictly
+    // newer than the running build. Prevents accidental "upgrades" to the
+    // same version (wasted bandwidth) or to an older one (regression).
+    if (!shouldDownload(packInfo.version, release.tag_name)) {
+      ws.s({
+        id: 'upgrade:up-to-date:' + id,
+        data: {
+          local: packInfo.version,
+          remote: release.tag_name
+        }
+      })
+      return
+    }
+    const localPath = resolve(tempDir, asset.name)
+    const remotePath = asset.browser_download_url
     await rmrf(localPath).catch(log.error)
-    const { size } = releaseInfo
+    const { size } = asset
     this.id = id
     this.localPath = localPath
+    this.expectedSize = size
     const readSteam = await rp({
       url: remotePath,
       httpsAgent: agent,
-      responseType: 'stream'
+      responseType: 'stream',
+      timeout: 1000 * 60 * 5
     })
       .then(r => r.data)
       .catch(err => {
@@ -132,16 +174,35 @@ class Upgrade {
   }
 
   onEnd (id, ws) {
-    if (!this.onDestroy) {
-      openFile(this.localPath)
-      process.send({
-        showFileInFolder: this.localPath
-      })
-      ws.s({
-        id: 'transfer:end:' + id,
-        data: this.dir
-      })
+    if (this.onDestroy) {
+      return
     }
+    // Validate the downloaded file size against the value declared in the
+    // release manifest. A mismatch indicates a truncated / corrupt download
+    // (network drop, proxy truncation, disk full). Abort instead of opening
+    // a broken installer.
+    try {
+      const stats = fs.statSync(this.localPath)
+      if (this.expectedSize && stats.size !== this.expectedSize) {
+        this.onError(
+          new Error(`Download size mismatch: expected ${this.expectedSize}, got ${stats.size}`),
+          id,
+          ws
+        )
+        return
+      }
+    } catch (err) {
+      this.onError(err, id, ws)
+      return
+    }
+    openFile(this.localPath)
+    process.send({
+      showFileInFolder: this.localPath
+    })
+    ws.s({
+      id: 'transfer:end:' + id,
+      data: this.dir
+    })
   }
 
   onError (err, id, ws) {
@@ -149,7 +210,7 @@ class Upgrade {
       wid: 'upgrade:err:' + id,
       error: {
         message: err.message,
-        stack: err.stack
+        stack: process.env.NODE_ENV === 'development' ? err.stack : undefined
       }
     })
   }
@@ -175,3 +236,5 @@ class Upgrade {
 }
 
 exports.Upgrade = Upgrade
+exports.shouldDownload = shouldDownload
+exports.isValidVersion = isValidVersion

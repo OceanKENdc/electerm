@@ -20,6 +20,25 @@ const globalState = require('./global-state')
 const failMsg = 'All configured authentication methods failed'
 const csFailMsg = 'no matching C->S cipher'
 
+/**
+ * Build a keyboard-interactive prompt options object for a credential request.
+ * Centralized so retryJump and sshConnect share the same shape (instructions,
+ * echo:false, prompt type). Reduces copy-paste drift between the two retries.
+ * @param {string} label  Human-readable context shown to the user
+ * @param {'password'|'passphrase'} promptType
+ * @returns {{name: string, instructions: string[], prompts: [{echo: boolean, prompt: string}]}}
+ */
+function makeCredentialPromptOptions (label, promptType) {
+  return {
+    name: label,
+    instructions: [''],
+    prompts: [{
+      echo: false,
+      prompt: promptType
+    }]
+  }
+}
+
 class TerminalSshBase extends TerminalBase {
   async remoteInitProcess () {
     this.adjustConnectionOrder()
@@ -287,14 +306,10 @@ class TerminalSshBase extends TerminalBase {
     const err = next
     log.error('error when do jump connect', this.nextHost, this.nextPort)
     if (err.message.includes('passphrase')) {
-      const options = {
-        name: `passphrase for ${this.jumpHostFrom}/${this.jumpPrivateKeyPathFrom}`,
-        instructions: [''],
-        prompts: [{
-          echo: false,
-          prompt: 'passphrase'
-        }]
-      }
+      const options = makeCredentialPromptOptions(
+        `passphrase for ${this.jumpHostFrom}/${this.jumpPrivateKeyPathFrom}`,
+        'passphrase'
+      )
       return this.handleKeyboardEventForRetryJump(options)
     } else if (
       !this.jumpSshKeys &&
@@ -312,14 +327,10 @@ class TerminalSshBase extends TerminalBase {
       err.message.includes(failMsg)
     ) {
       // All private keys exhausted, ask for password
-      const options = {
-        name: `password for ${this.hoppingOptions.username}@${this.initHoppingOptions.host}`,
-        instructions: [''],
-        prompts: [{
-          echo: false,
-          prompt: 'password'
-        }]
-      }
+      const options = makeCredentialPromptOptions(
+        `password for ${this.hoppingOptions.username}@${this.initHoppingOptions.host}`,
+        'password'
+      )
       return this.onKeyboardEvent(options)
         .then(data => {
           if (data && data[0]) {
@@ -816,14 +827,10 @@ class TerminalSshBase extends TerminalBase {
       delete this.connectOptions.password
       return this.sshConnect()
     } else if (err.message.includes('passphrase')) {
-      const options = {
-        name: `passphrase for ${this.privateKeyPath || 'privateKey'}`,
-        instructions: [''],
-        prompts: [{
-          echo: false,
-          prompt: 'passphrase'
-        }]
-      }
+      const options = makeCredentialPromptOptions(
+        `passphrase for ${this.privateKeyPath || 'privateKey'}`,
+        'passphrase'
+      )
       return this.onKeyboardEvent(options)
         .then(data => {
           const pass = data ? data[0] : ''
@@ -853,14 +860,10 @@ class TerminalSshBase extends TerminalBase {
       err.message.includes(failMsg) &&
       !this.connectOptions.password
     ) {
-      const options = {
-        name: `password for ${this.initOptions.username}@${this.initOptions.host}`,
-        instructions: [''],
-        prompts: [{
-          echo: false,
-          prompt: 'password'
-        }]
-      }
+      const options = makeCredentialPromptOptions(
+        `password for ${this.initOptions.username}@${this.initOptions.host}`,
+        'password'
+      )
       return this.onKeyboardEvent(options)
         .then(data => {
           if (data && data[0]) {

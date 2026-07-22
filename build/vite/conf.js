@@ -54,7 +54,6 @@ export default defineConfig({
   build: {
     target: 'esnext',
     cssCodeSplit: false,
-    codeSplitting: false,
     emptyOutDir: false,
     outDir: resolve(cwd, '../../work/app/assets'),
     rollupOptions: {
@@ -63,6 +62,18 @@ export default defineConfig({
         format: 'esm',
         entryFileNames: `js/[name]-${version}.js`,
         chunkFileNames: `chunk/[name]-${version}-[hash].js`,
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom'],
+          'vendor-antd': ['antd', '@ant-design/icons'],
+          'vendor-xterm': [
+            '@xterm/xterm',
+            '@xterm/addon-fit',
+            '@xterm/addon-webgl',
+            '@xterm/addon-search',
+            '@xterm/addon-web-links'
+          ],
+          'vendor-lodash': ['lodash-es']
+        },
         dir: resolve(cwd, '../../work/app/assets'),
         assetFileNames: chunkInfo => {
           const { name } = chunkInfo
